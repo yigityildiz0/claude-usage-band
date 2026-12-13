@@ -1052,6 +1052,29 @@ test("with a compaction window smaller than the model's, the % with no reply is 
   await ui.unmount()
 })
 
+test("a smaller compaction window: the band also says the % Claude's own bar shows", async ($, on) => {
+  world(on, ON_TRACK, {
+    usageFn: e => {
+      if (e?.breakdown === 'full') throw new Error('sayılamadı')
+      // 160k used: 16% of the 1M window, 40% of the 400k compaction window Claude's bar reads against
+      return usageAt(undefined, { totalTokens: 160_000, rawMaxTokens: 400_000, maxTokens: 400_000, percentage: 40 })
+    },
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+  expect(await ui.find({ text: '%16 doldu' })).toBeDefined()
+  expect(await ui.find({ text: /Claude'da %40/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test("the model's own window as the compaction window: no second figure", async ($, on) => {
+  world(on, ON_TRACK)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+  expect(await ui.find({ text: /Claude'da %/ })).toBeUndefined()
+  await ui.unmount()
+})
+
 test('chats probing the store together never take it for broken', async ($, on) => {
   const w = world(on, ON_TRACK, { probeClash: true })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })

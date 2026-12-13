@@ -3,6 +3,14 @@
 Versions between 0.5.0 and 0.10.4 were not all published; changes whose exact version was not
 recorded are grouped under "0.6.0 to 0.10.0".
 
+## 0.10.6
+
+- The band and Claude's own context bar could show different % for the same chat (37% against 62%): Claude reads its bar
+  against its compaction window (597k under `auto`, 400k if set so), the band against the model's window (1M). Where the
+  compaction window is the smaller one, the window tag now also says what Claude's bar shows (`1M · in Claude 62%`).
+  The band's own thresholds (Auto %) stay in % of the model's window.
+- Two tests added; 155 pass.
+
 ## 0.10.5
 
 - Takeover: if the context passes Claude's own threshold by 10 points and Claude still has not

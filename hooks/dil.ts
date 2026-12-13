@@ -144,6 +144,8 @@ export type Strings = {
   autoCompactShort: (at: number) => string
   /** the engine's own threshold where it comes first: beside the stepper, and in the strip */
   engineAtShort: (at: number) => string
+  /** the context % read against Claude's own (smaller) compaction window, as its own bar shows it */
+  claudeViewTag: (percent: number) => string
   autoEngineShort: (at: number) => string
   compactBtn: string
   compactingBtn: string
@@ -277,6 +279,7 @@ const TR: Strings = {
   autoCompactAlt: on => `Otomatik sıkıştırma ${on ? 'açık' : 'kapalı'}`,
   autoCompactShort: at => `Oto %${at}`,
   engineAtShort: at => `Claude %${at}`,
+  claudeViewTag: pct => `Claude'da %${pct}`,
   autoEngineShort: at => `Oto Claude %${at}`,
   compactBtn: 'Sıkıştır',
   compactingBtn: 'Sıkıştırılıyor…',
@@ -414,6 +417,7 @@ const EN: Strings = {
   autoCompactAlt: on => `Auto-compact ${on ? 'on' : 'off'}`,
   autoCompactShort: at => `Auto ${at}%`,
   engineAtShort: at => `Claude ${at}%`,
+  claudeViewTag: pct => `in Claude ${pct}%`,
   autoEngineShort: at => `Auto Claude ${at}%`,
   compactBtn: 'Compact',
   compactingBtn: 'Compacting…',

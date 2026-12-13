@@ -43,6 +43,10 @@ export type Snapshot = {
   isAgeUnknown?: boolean
   /** the engine's own auto-compact threshold as a % of the window, when it says one */
   engineAt?: number
+  /** Claude's own compaction window in tokens, when it is smaller than the model's `window` (its context bar reads against this one) */
+  claudeWindow?: number
+  /** this chat's tokens as a % of `claudeWindow`: the figure Claude's own context bar shows */
+  claudePercent?: number
 }
 
 /** auto compact: on or off, and the context % that sets it off (kept for every chat) */

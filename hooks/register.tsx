@@ -1451,6 +1451,11 @@ async function refresh($: EngineInterface, ask: Ask = 'no'): Promise<void> {
     // only with no window to divide by. Else its total over the model's window, as context.percent is
     const percent = Math.min(100, Math.max(0, useExact ? computedPct : rawCtxPct ?? (winSize > 0 ? computedPct : rawBrkPct ?? 0)))
     // the engine compacts at its own threshold, mid-turn too: in % of the same window
+    // Claude's own context bar reads against its compaction window (597k under 'auto', 400k if set so),
+    // not the model's: where the two differ, the band says what Claude's bar says too
+    const claudeWin = typeof breakdown?.rawMaxTokens === 'number' && Number.isFinite(breakdown.rawMaxTokens) ? breakdown.rawMaxTokens : 0
+    const claudeSame = claudeWin <= 0 || winSize <= 0 || claudeWin >= winSize * 0.95
+    const claudePercent = claudeSame ? undefined : Math.min(999, Math.max(0, Math.round((used / claudeWin) * 100)))
     const engineTokens =
       breakdown?.isAutoCompactEnabled === false ? undefined : engineThreshold(breakdown?.autoCompactThreshold, await $.env.get('CLAUDE_AUTOCOMPACT_PCT_OVERRIDE'))
     engineAt = engineTokens !== undefined && winSize > 0 ? (engineTokens / winSize) * 100 : undefined
@@ -1469,6 +1474,7 @@ async function refresh($: EngineInterface, ask: Ask = 'no'): Promise<void> {
       ...(hasPlan ? { hasPlan: true as const } : {}),
       ...(isAgeUnknown ? { isAgeUnknown: true as const } : {}),
       ...(engineAt !== undefined ? { engineAt } : {}),
+      ...(claudePercent !== undefined ? { claudeWindow: claudeWin, claudePercent } : {}),
       // the minute, so countdowns and ages redraw even when nothing else moves
       minute: Math.floor(now / 60_000),
     }
@@ -1969,7 +1975,9 @@ export const register: Register = (on, options) => {
     const rawUsed = typeof snap.tokens === 'number' && Number.isFinite(snap.tokens) ? Math.max(0, snap.tokens) : 0
     const shownPct = Math.round(rawPercent)
     const contextLevel = fillLevel(rawPercent)
-    const windowTag = rawWindow > 0 ? tokens(rawWindow) : ''
+    // the model's window, and (when Claude reads its bar against a smaller one) what Claude's bar says
+    const claudeTag = typeof snap.claudePercent === 'number' && Number.isFinite(snap.claudePercent) ? t.claudeViewTag(snap.claudePercent) : ''
+    const windowTag = [rawWindow > 0 ? tokens(rawWindow) : '', claudeTag].filter(Boolean).join(' · ')
     const gap = Svg ? 0.5 : 1
     // Claude's own threshold, shown where it comes first (at or under the band's %): that one compacts,
     // and the band backs it up ENGINE_GRACE points past it

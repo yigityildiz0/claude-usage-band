@@ -405,6 +405,7 @@ korunur. Bkz. [CHANGELOG.md](CHANGELOG.md).
 | Dil yanlış | `dil` seçeneğini ayarlayın ya da `/kota dil tr` / `/kota dil en` çalıştırın. |
 | 5 saat satırı yok | Varsayılan `gorunum` `hafta`dır (yalnız haftalık); `hepsi` seçin. 5 saatlik penceresi olmayan planlarda hiç görünmez. |
 | İki bant ya da `2 bant açık` | Özgün `usage-quota` modu da yüklü: `claude plugin uninstall usage-quota@claude-code-usage-quota-mod`, sonra `/reload-plugins`. Bant o modun ayarlarına dokunmaz; ilk kurulumda otomatik sıkıştırma ayarlarını ve öğrenilen hızı bir kez kopyalar. |
+| Bant %37 diyor, Claude'un çubuğu %62 | Claude çubuğunu sıkıştırma penceresine (`auto`da 597k), bant modelin penceresine (1M) böler. Farklıysa bant pencere boyutunun yanına `Claude'da %62` ekler; bandın Oto %'si modelin penceresinin yüzdesi olarak kalır. İkisini eşitlemek için sıkıştırma penceresini modelinkine ayarlayın (uygulamadaki Otomatik sıkıştırma seçici ya da `settings.json` içindeki `autoCompactWindow`). |
 | Sayılar soluk ya da eski diye işaretli | Kullanım servisi okunamadı (çevrimdışı, zaman aşımı, 429). Bant 2, 5, sonra 15 dakika ya da servisin istediği kadar bekler. |
 | Ayarlar hatırlanmıyor | Aşağıdaki [Ayar deposu bozulursa](#ayar-deposu-bozulursa) bölümüne bakın. |
 | Otomatik sıkıştırma hiç çalışmıyor | Motor önce sıkıştırıyor olabilir (bant o zaman `Claude %N` gösterir; [önerilen kurulum](#otomatik-sıkıştırma) notuna bakın) ya da başarısız denemelerden sonra "takılı" bekletme açıktır: bir kez **Sıkıştır**'a basın. |

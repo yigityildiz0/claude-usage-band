@@ -408,6 +408,7 @@ See [CHANGELOG.md](CHANGELOG.md).
 | Wrong language | Set the `dil` option or run `/kota dil en` / `/kota dil tr`. |
 | No 5-hour row | The default `gorunum` is `hafta` (weekly only); use `hepsi`. Plans without a 5-hour window never show one. |
 | Two bands, or `2 bands on` | The original `usage-quota` mod is also loaded: `claude plugin uninstall usage-quota@claude-code-usage-quota-mod`, then `/reload-plugins`. The band never changes that mod's settings; on first install it copies its auto-compact settings and learned pace once. |
+| The band says 37% but Claude's bar says 62% | Claude reads its bar against its compaction window (597k under `auto`), the band against the model's (1M). Where they differ the band adds `in Claude 62%` beside the window size; the band's Auto % stays in % of the model's window. To make the two equal, set the compaction window to the model's (the app's Auto-compact selector, or `autoCompactWindow` in `settings.json`). |
 | Numbers greyed or marked old | The usage service could not be read (offline, timeout, 429). The band backs off 2, 5, then 15 minutes, or what the service asks. |
 | Settings not remembered | See [If the settings store is corrupted](#if-the-settings-store-is-corrupted) below. |
 | Auto-compact never fires | The engine may compact first (the band then shows `engine N%`; see the [recommended setup](#auto-compact)), or a "stuck" hold is on after failed tries: press **Compact** once. |

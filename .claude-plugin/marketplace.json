@@ -11,7 +11,7 @@
       "name": "kota-bandi",
       "source": "./",
       "description": "Usage-quota band above the prompt box: 5-hour, weekly and per-model limits as used share, run-out forecast, context fill, one-click and automatic compaction. Interface in English or Turkish.",
-      "version": "0.10.5",
+      "version": "0.10.6",
       "license": "MIT",
       "keywords": [
         "usage",
