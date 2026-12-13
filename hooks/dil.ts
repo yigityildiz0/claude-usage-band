@@ -251,6 +251,8 @@ export type Strings = {
   autoSkippedToast: string
   autoStillAboveToast: (percent: number, at: number) => string
   autoTriggeredToast: (percent: number, at: number) => string
+  // the engine's backup: Claude's own threshold passed by ENGINE_GRACE points with no compaction
+  engineLateToast: (percent: number, engineAt: number) => string
   autoArmedToast: (at: number) => string
   statusReadError: string
   barAltContext: (pct: number) => string
@@ -274,8 +276,8 @@ const TR: Strings = {
   autoCompactLabel: 'Oto. sıkıştır',
   autoCompactAlt: on => `Otomatik sıkıştırma ${on ? 'açık' : 'kapalı'}`,
   autoCompactShort: at => `Oto %${at}`,
-  engineAtShort: at => `motor %${at}`,
-  autoEngineShort: at => `Oto motor %${at}`,
+  engineAtShort: at => `Claude %${at}`,
+  autoEngineShort: at => `Oto Claude %${at}`,
   compactBtn: 'Sıkıştır',
   compactingBtn: 'Sıkıştırılıyor…',
   btnToCompact: '▾ Kısa',
@@ -387,6 +389,7 @@ const TR: Strings = {
   autoStillAboveToast: (pct, at) =>
     `Sıkıştırmadan sonra bağlam hâlâ %${pct}, eşik %${at}: bağlam eşiğin altına inene kadar otomatik sıkıştırma bekler`,
   autoTriggeredToast: (pct, at) => `Bağlam %${pct}: otomatik sıkıştırılıyor (eşik %${at})`,
+  engineLateToast: (pct, engineAt) => `Claude gecikti (eşiği %${engineAt}, bağlam %${pct}): bant sıkıştırıyor`,
   autoArmedToast: at => `Otomatik sıkıştırma: bağlam %${at} olunca`,
   statusReadError: 'kota-bandi: kullanım okunamadı, birkaç saniye içinde yeniden denenecek',
   barAltContext: pct => `Bağlam %${pct} doldu`,
@@ -410,8 +413,8 @@ const EN: Strings = {
   autoCompactLabel: 'Auto-compact',
   autoCompactAlt: on => `Auto-compact ${on ? 'on' : 'off'}`,
   autoCompactShort: at => `Auto ${at}%`,
-  engineAtShort: at => `engine ${at}%`,
-  autoEngineShort: at => `Auto engine ${at}%`,
+  engineAtShort: at => `Claude ${at}%`,
+  autoEngineShort: at => `Auto Claude ${at}%`,
   compactBtn: 'Compact',
   compactingBtn: 'Compacting…',
   btnToCompact: '▾ Compact',
@@ -523,6 +526,7 @@ const EN: Strings = {
   autoStillAboveToast: (pct, at) =>
     `Context is still at ${pct}% after compacting (threshold ${at}%): auto-compact will wait until context drops below the threshold`,
   autoTriggeredToast: (pct, at) => `Context at ${pct}%: auto-compacting (threshold ${at}%)`,
+  engineLateToast: (pct, engineAt) => `Claude is late (its threshold ${engineAt}%, context ${pct}%): the band compacts`,
   autoArmedToast: at => `Auto-compact armed: at ${at}% context`,
   statusReadError: 'kota-bandi: could not read usage, retrying in a few seconds',
   barAltContext: pct => `Context ${pct}% used`,

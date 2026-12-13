@@ -834,16 +834,38 @@ async function calibrate($: EngineInterface, exact = false): Promise<void> {
 // already ran, or could not start, and the context is still past the %: it would only
 // repeat; dropping below clears it, and a turn ending 5 minutes on tries again), the
 // engine (its own threshold at or under the %: it compacts first, mid-turn too, so the
-// band stands back) and a compaction just done (3 minutes, and until the next reply's %:
+// band stands back, until ENGINE_GRACE points past it at a turn's end) and a compaction just done (3 minutes, and until the next reply's %:
 // a stale % never fires a second one). The % is compared as the band shows it, rounded.
 const ASK_MAX_MS = 60_000
 const STUCK_MAX_MS = 5 * 60_000
 const SETTLE_MS = 3 * 60_000
 let settleUntil = 0
 let awaitsReply = false
-// the engine's threshold in % of the window (breakdown.autoCompactThreshold), undefined when it says none
+// the engine's threshold in % of the window (breakdown.autoCompactThreshold, lowered by
+// CLAUDE_AUTOCOMPACT_PCT_OVERRIDE where set: engineThreshold), undefined when it says none
 let engineAt: number | undefined
 const isEngineFirst = (at: number): boolean => engineAt !== undefined && engineAt <= at
+// The engine's backup: where the engine comes first the band waits, but once the context is
+// ENGINE_GRACE points past the engine's threshold and still nothing compacted (an engine process
+// started on an older setting, its refill breaker...), the band compacts itself at a turn's end.
+// The ask (askIfPast) stays out of it: nothing is asked of a backup.
+const ENGINE_GRACE = 10
+// the % the band fires at: its own, or where the engine comes first, the engine's plus the grace
+const triggerOf = (at: number): number => (engineAt !== undefined && engineAt <= at ? Math.round(engineAt) + ENGINE_GRACE : at)
+// shortcut: the engine's own formula is not exposed. Measured (13.12): with the override set it
+// compacts at pct% of (window − 20k), never above its usual threshold (window − 33k), while the
+// breakdown's threshold leaves the override out. The window is taken back as threshold + 33k, so
+// another buffer, or a change to the engine's formula, leaves this an approximation.
+const ENGINE_BUFFER = 33_000
+const ENGINE_PCT_OFF = 20_000
+function engineThreshold(threshold: unknown, override: string | undefined): number | undefined {
+  if (typeof threshold !== 'number' || !Number.isFinite(threshold) || threshold <= 0) return undefined
+  const raw = override?.trim() ?? ''
+  if (!/^\d+(\.\d+)?$/.test(raw)) return threshold
+  const pct = Number(raw)
+  if (!(pct >= 1 && pct <= 100)) return threshold
+  return Math.min(threshold, (pct / 100) * (threshold + ENGINE_BUFFER - ENGINE_PCT_OFF))
+}
 async function markCompacted($: EngineInterface): Promise<void> {
   settleUntil = Math.max(settleUntil, (await $.clock.now()) + SETTLE_MS)
 }
@@ -965,8 +987,9 @@ function autoCompactNow($: EngineInterface, attempt = 1, way: Way = canCompactDi
       const percent = typeof rawPct === 'number' && Number.isFinite(rawPct) ? rawPct : 0
       // still past the % after compacting: say so once, and do not loop on it
       const auto = await read($, autoCompact)
-      if (auto.at !== null && Math.round(percent) >= auto.at) {
-        $.ui.toast(t.autoStillAboveToast(Math.round(percent), auto.at))
+      const trigger = auto.at !== null ? triggerOf(auto.at) : null
+      if (trigger !== null && Math.round(percent) >= trigger) {
+        $.ui.toast(t.autoStillAboveToast(Math.round(percent), trigger))
       } else await setHold($, { stuck: false })
       await refresh($)
     } catch (error) {
@@ -984,8 +1007,10 @@ async function watchAuto($: EngineInterface, percent: number, isTurnEnd = false)
   if (!auto.isOn || auto.at === null || !Number.isFinite(auto.at)) return
   const held = await read($, hold)
   const now = await $.clock.now()
-  // below the %, or the engine compacts first: nothing to hold, nothing to fire
-  if (Math.round(pct) < auto.at || isEngineFirst(auto.at)) {
+  // the engine compacts first: the band only backs it up, ENGINE_GRACE points past its threshold
+  const isBackup = isEngineFirst(auto.at)
+  // below the % (or the engine's backup point): nothing to hold, nothing to fire
+  if (Math.round(pct) < triggerOf(auto.at)) {
     if (held.stuck || held.waits) {
       await update($, autoAsk, () => null)
       await setHold($, { waits: false, stuck: false })
@@ -1004,7 +1029,10 @@ async function watchAuto($: EngineInterface, percent: number, isTurnEnd = false)
     await setHold($, { stuck: false })
   }
   if (isBusy || renderWorking || isCompactingLocal || awaitsReply || now < settleUntil) return
-  $.ui.toast(stringsOf(activeLang).autoTriggeredToast(Math.round(pct), auto.at))
+  // the backup only at a turn's end: the engine had that turn to compact and did not
+  if (isBackup && !isTurnEnd) return
+  const t = stringsOf(activeLang)
+  $.ui.toast(isBackup && engineAt !== undefined ? t.engineLateToast(Math.round(pct), Math.round(engineAt)) : t.autoTriggeredToast(Math.round(pct), auto.at))
   autoCompactNow($)
 }
 
@@ -1423,8 +1451,9 @@ async function refresh($: EngineInterface, ask: Ask = 'no'): Promise<void> {
     // only with no window to divide by. Else its total over the model's window, as context.percent is
     const percent = Math.min(100, Math.max(0, useExact ? computedPct : rawCtxPct ?? (winSize > 0 ? computedPct : rawBrkPct ?? 0)))
     // the engine compacts at its own threshold, mid-turn too: in % of the same window
-    const engineTokens = breakdown?.isAutoCompactEnabled === false ? undefined : breakdown?.autoCompactThreshold
-    engineAt = typeof engineTokens === 'number' && Number.isFinite(engineTokens) && engineTokens > 0 && winSize > 0 ? (engineTokens / winSize) * 100 : undefined
+    const engineTokens =
+      breakdown?.isAutoCompactEnabled === false ? undefined : engineThreshold(breakdown?.autoCompactThreshold, await $.env.get('CLAUDE_AUTOCOMPACT_PCT_OVERRIDE'))
+    engineAt = engineTokens !== undefined && winSize > 0 ? (engineTokens / winSize) * 100 : undefined
     const next: Snapshot = {
       window: winSize,
       tokens: used,
@@ -1942,7 +1971,8 @@ export const register: Register = (on, options) => {
     const contextLevel = fillLevel(rawPercent)
     const windowTag = rawWindow > 0 ? tokens(rawWindow) : ''
     const gap = Svg ? 0.5 : 1
-    // the engine's threshold, shown where it comes first (at or under the band's %): that one compacts
+    // Claude's own threshold, shown where it comes first (at or under the band's %): that one compacts,
+    // and the band backs it up ENGINE_GRACE points past it
     const engineShown =
       auto.isOn && typeof snap.engineAt === 'number' && Number.isFinite(snap.engineAt) && snap.engineAt <= clampAt(auto.at) ? Math.round(snap.engineAt) : undefined
 
@@ -2352,13 +2382,14 @@ export const register: Register = (on, options) => {
           </Box>
           {auto.isOn ? (
             <Box key="autoStepper" flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
-              <Button key="autoDown" label={t.stepDownLabel} plain dimColor={autoAt <= AT_MIN} hover={{ backgroundColor: LIT }} onPress={() => void stepAt($, -AT_STEP)} />
+              {/* where Claude's own threshold comes first the band's % is only its backup: shown faded */}
+              <Button key="autoDown" label={t.stepDownLabel} plain dimColor={autoAt <= AT_MIN || engineShown !== undefined} hover={{ backgroundColor: LIT }} onPress={() => void stepAt($, -AT_STEP)} />
               <Box width={4} flexDirection="row" flexShrink={0} justifyContent="center" alignItems="center">
-                <Text weight="semibold" size="footnote" tabular>{autoAtText}</Text>
+                <Text weight="semibold" size="footnote" tabular {...(engineShown !== undefined ? { color: MUTED } : {})}>{autoAtText}</Text>
               </Box>
-              <Button key="autoUp" label={t.stepUpLabel} plain dimColor={autoAt >= AT_MAX} hover={{ backgroundColor: LIT }} onPress={() => void stepAt($, AT_STEP)} />
+              <Button key="autoUp" label={t.stepUpLabel} plain dimColor={autoAt >= AT_MAX || engineShown !== undefined} hover={{ backgroundColor: LIT }} onPress={() => void stepAt($, AT_STEP)} />
               {engineShown !== undefined ? (
-                <Text key="engineAt" size="footnote" color={MUTED} tabular>{t.engineAtShort(engineShown)}</Text>
+                <Text key="engineAt" size="footnote" color={shownPct >= engineShown ? TEXT_STATUS[1] : MUTED} tabular>{t.engineAtShort(engineShown)}</Text>
               ) : null}
             </Box>
           ) : null}

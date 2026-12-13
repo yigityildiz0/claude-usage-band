@@ -821,7 +821,7 @@ test("the engine compacting first (its threshold at or under the %): the band ne
   for (let i = 0; i < 7; i++) await ui.press({ key: 'autoDown' })
   expect(await ui.find({ type: 'Text', text: '%40' })).toBeDefined()
   expect(await ui.find({ type: 'Button', key: 'askNow' })).toBeUndefined()
-  expect(await ui.find({ type: 'Text', text: 'motor %37' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Claude %37' })).toBeDefined()
   await $.turn.start({ text: 'iş', turnId: 't1' })
   await $.turn.complete(turnEnd('t1'))
   await w.clock.advance(30 * SEC)
@@ -829,12 +829,113 @@ test("the engine compacting first (its threshold at or under the %): the band ne
   expect(w.toasts.some(t => /otomatik sıkıştırılıyor/.test(t))).toBe(false)
   // the strip says the engine's too
   await ui.press({ key: 'hide' })
-  expect(await ui.find({ text: /Oto motor %37/ })).toBeDefined()
+  expect(await ui.find({ text: /Oto Claude %37/ })).toBeDefined()
   await ui.press({ key: 'show' })
   // under the engine's threshold the band comes first again: it asks, as before
   await ui.press({ key: 'autoDown' })
   expect(await ui.find({ type: 'Button', key: 'askNow' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: 'motor %37' })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: 'Claude %37' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test("the engine's backup: 10 points past Claude's threshold with no compaction, the band compacts once at a turn's end", async ($, on) => {
+  let compactions = 0
+  let percent = 55
+  const w = world(on, ON_TRACK, { usageFn: () => usageAt(percent, { autoCompactThreshold: 367_000, isAutoCompactEnabled: true }) })
+  on('command.run', () => {
+    compactions += 1
+    return { text: '' } as never
+  })
+  on('session.compact', () => {
+    compactions += 1
+    return summary()
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+  // the band's 75 stays; Claude's 37 comes first, the context (55) is past it: shown in the warning colour
+  const label = await ui.find({ type: 'Text', text: 'Claude %37' })
+  expect(label).toBeDefined()
+  expect(label!.props.color).toBe('warning')
+  // the band's own % is only the backup now: its buttons are faded
+  expect((await ui.find({ type: 'Button', key: 'autoDown' }))!.props.dimColor).toBe(true)
+  expect((await ui.find({ type: 'Button', key: 'autoUp' }))!.props.dimColor).toBe(true)
+  // idle refreshes never take over: only a turn's end, where the engine had its chance
+  await w.clock.advance(30 * SEC)
+  expect(compactions).toBe(0)
+  expect(await ui.find({ type: 'Button', key: 'askNow' })).toBeUndefined()
+  await $.turn.start({ text: 'iş', turnId: 't1' })
+  await $.turn.complete(turnEnd('t1'))
+  await w.clock.advance(30 * SEC)
+  expect(compactions).toBe(1)
+  expect(w.toasts.filter(t => /Claude gecikti \(eşiği %37, bağlam %55\)/.test(t))).toHaveLength(1)
+  // still past it after compacting (the reading did not move): held, not repeated on the next turn
+  await $.turn.start({ text: 'iş', turnId: 't2' })
+  await $.turn.complete(turnEnd('t2'))
+  await w.clock.advance(30 * SEC)
+  expect(compactions).toBe(1)
+  // below the backup point (37 + 10) the band waits on the engine again
+  percent = 45
+  await w.clock.advance(6 * MIN)
+  await $.turn.start({ text: 'iş', turnId: 't3' })
+  await $.turn.complete(turnEnd('t3'))
+  await w.clock.advance(30 * SEC)
+  expect(compactions).toBe(1)
+  await ui.unmount()
+})
+
+test('CLAUDE_AUTOCOMPACT_PCT_OVERRIDE lowers the engine threshold the band shows and backs up', async ($, on) => {
+  let compactions = 0
+  // 50% of (367k + 33k − 20k) = 190k of 1M: Claude at 19, the backup at 29; the context at 30 is past it
+  const w = world(on, ON_TRACK, {
+    env: { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '50' },
+    usageFn: () => usageAt(30, { autoCompactThreshold: 367_000, isAutoCompactEnabled: true }),
+  })
+  on('session.compact', () => {
+    compactions += 1
+    return summary()
+  })
+  on('command.run', () => {
+    compactions += 1
+    return { text: '' } as never
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+  expect(await ui.find({ type: 'Text', text: 'Claude %19' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Claude %37' })).toBeUndefined()
+  await $.turn.start({ text: 'iş', turnId: 't1' })
+  await $.turn.complete(turnEnd('t1'))
+  await w.clock.advance(30 * SEC)
+  expect(compactions).toBe(1)
+  expect(w.toasts.some(t => /Claude gecikti \(eşiği %19, bağlam %30\)/.test(t))).toBe(true)
+  await ui.unmount()
+})
+
+for (const bad of ['0', '150', 'abc', '']) {
+  test(`an unusable CLAUDE_AUTOCOMPACT_PCT_OVERRIDE ("${bad}") leaves the engine threshold as it is`, async ($, on) => {
+    world(on, ON_TRACK, {
+      env: { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: bad },
+      usageFn: () => usageAt(30, { autoCompactThreshold: 367_000, isAutoCompactEnabled: true }),
+    })
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+    const label = await ui.find({ type: 'Text', text: 'Claude %37' })
+    expect(label).toBeDefined()
+    // the context (30) is under Claude's 37: muted, not the warning colour
+    expect(label!.props.color).toBe('inactive')
+    await ui.unmount()
+  })
+}
+
+test('the English band says "Claude X%" for the engine threshold and the backup toast', { options: { dil: 'en' } }, async ($, on) => {
+  const w = world(on, ON_TRACK, { usageFn: () => usageAt(55, { autoCompactThreshold: 367_000, isAutoCompactEnabled: true }) })
+  on('session.compact', () => summary())
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+  expect(await ui.find({ type: 'Text', text: 'Claude 37%' })).toBeDefined()
+  await $.turn.start({ text: 'work', turnId: 't1' })
+  await $.turn.complete(turnEnd('t1'))
+  await w.clock.advance(30 * SEC)
+  expect(w.toasts.some(t => /Claude is late \(its threshold 37%, context 55%\)/.test(t))).toBe(true)
   await ui.unmount()
 })
 

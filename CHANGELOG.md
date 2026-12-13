@@ -3,6 +3,17 @@
 Versions between 0.5.0 and 0.10.4 were not all published; changes whose exact version was not
 recorded are grouped under "0.6.0 to 0.10.0".
 
+## 0.10.5
+
+- Takeover: if the context passes Claude's own threshold by 10 points and Claude still has not
+  compacted, the band compacts at the end of the turn and says so in a toast. Below that point it
+  keeps waiting for the engine, as before.
+- The engine threshold now honours `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` (an approximation measured
+  on 2.1.x; a value outside 1-100 is ignored) and is ignored when auto-compact is off.
+- The label reads `Claude 37%` / `Auto Claude 37%` (TR `Claude %37`); while Claude comes first the
+  stepper is dimmed but still works.
+- 153 tests pass; not yet tried live in the desktop app.
+
 ## 0.10.4
 
 - Engine first: when Claude Code's own compaction threshold is at or under the band's %, the
