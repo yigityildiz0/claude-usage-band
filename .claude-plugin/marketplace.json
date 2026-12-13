@@ -4,16 +4,23 @@
     "name": "yigityildiz0"
   },
   "metadata": {
-    "description": "Kota Bandı (kota-bandi): a Turkish usage-quota band above the prompt box in Claude Code."
+    "description": "Kota Bandı (kota-bandi): a usage-quota band above the prompt box in Claude Code, in English or Turkish."
   },
   "plugins": [
     {
       "name": "kota-bandi",
       "source": "./",
-      "description": "Usage-quota band above the prompt box: 5-hour and weekly limits, run-out forecast, context fill, one-click and automatic compaction. Interface text is Turkish.",
-      "version": "0.5.0",
+      "description": "Usage-quota band above the prompt box: 5-hour, weekly and per-model limits as used share, run-out forecast, context fill, one-click and automatic compaction. Interface in English or Turkish.",
+      "version": "0.10.4",
       "license": "MIT",
-      "keywords": ["usage", "quota", "limit", "context", "compact", "mod"]
+      "keywords": [
+        "usage",
+        "quota",
+        "limit",
+        "context",
+        "compact",
+        "mod"
+      ]
     }
   ]
 }

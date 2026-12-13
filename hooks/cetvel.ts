@@ -1,21 +1,26 @@
-// Cetvel, the local usage service (a Rust daemon, Windows): when it runs, the band
-// hands it the Claude figures it already reads, asks it who of the open chats puts the
+// Kadran (once Cetvel), the local usage service (a Rust daemon, Windows): when it runs, the
+// band hands it the Claude figures it already reads, asks it who of the open chats puts the
 // next plan question (a lease, so two chats never ask at once), and reads back the
 // other platforms' summary for one line. When it does not run, nothing here shows:
-// the band works on its own, as before.
+// the band works on its own, as before. (The names in this file stay Cetvel's: the wire
+// words, `yazan` "cetvel" or "kadran", are the service's.)
 //
 // The way in is its loopback HTTP (`$.http.fetch` reaches http://127.0.0.1): the port
-// and token are in %LOCALAPPDATA%\Cetvel\baglanti.json. `$.process` would start a CLI
-// every few seconds (and is the CLI's alone, not the desktop app's), and reading
-// anlik.json alone could not post the figures or take the lease, so HTTP it is.
+// and token are in baglanti.json of the service's folder: KADRAN_DIZINI, CETVEL_DIZINI,
+// then %LOCALAPPDATA%\Kadran, then %LOCALAPPDATA%\Cetvel (the old name, a junction to the
+// new). Only that file is read; nothing is ever written into either folder. `$.process`
+// would start a CLI every few seconds (and is the CLI's alone, not the desktop app's), and
+// reading anlik.json alone could not post the figures or take the lease, so HTTP it is.
 // The token stays in this module's memory: never logged, drawn or stored.
 import type { EngineInterface } from 'claude-code'
 
 import type { Ewma, Limit } from '../types'
-import { NB, shownPercent, usedLevel, type Level } from './tahmin'
+import { NB, fmtPct, stringsOf, type Lang } from './dil'
+import { sanitize, scopedKind } from './plan'
+import { shownPercent, usedLevel, type Level } from './tahmin'
 
-// `percent` is the share used (the level's colour goes by it, as Claude's rows do); `left`
-// is what the band shows: the share still free. `id` is the pool's own, never its platform's.
+// `percent` is the share used (what the band shows, and the level's colour goes by it, as
+// Claude's rows do); `left` is the share still free. `id` is the pool's own, never its platform's.
 export type OtherWindow = {
   key: string
   label: string
@@ -60,12 +65,13 @@ const POOL_NAMES: Record<string, string> = {
   agy_gemini: 'Antigravity · Gemini',
   agy_claude_gpt: 'Antigravity · Claude/GPT',
   agy_argon: 'Antigravity · Argon',
+  evren: 'EVREN',
 }
 // a platform's own name, for an id that is the platform alone
-const PLATFORM_NAMES: Record<string, string> = { codex: 'Codex', gemini: 'Gemini', agy: 'Antigravity', antigravity: 'Antigravity', deepseek: 'DeepSeek', opencode: 'OpenCode' }
+const PLATFORM_NAMES: Record<string, string> = { codex: 'Codex', evren: 'EVREN', gemini: 'Gemini', agy: 'Antigravity', antigravity: 'Antigravity', deepseek: 'DeepSeek', opencode: 'OpenCode' }
 // platforms whose id with a suffix still is the platform: "codex_plus" is Codex
-const WHOLE_PLATFORMS = new Set(['codex', 'deepseek', 'opencode'])
-const ORDER = ['Codex', 'Antigravity · Gemini', 'Antigravity · Claude/GPT', 'Antigravity · Argon']
+const WHOLE_PLATFORMS = new Set(['codex', 'evren', 'deepseek', 'opencode'])
+const ORDER = ['Codex', 'Antigravity · Gemini', 'Antigravity · Claude/GPT', 'Antigravity · Argon', 'EVREN']
 const POOL_MODELS: Record<string, string> = {
   agy_gemini: 'Hydrogen, 3.8 Flash',
   agy_claude_gpt: 'Opus, Sonnet, GPT-OSS',
@@ -101,7 +107,7 @@ function nameOf(id: string, platform: string): string | undefined {
   return nameOfId(id) ?? (platform !== id.toLowerCase() ? nameOfId(platform) : undefined)
 }
 const WINDOW_TR: Record<string, string> = { '5dk': '5 dk', '5s': '5 sa', gun: 'gün', hafta: 'hafta', ay: 'ay' }
-const WINDOW_CELL_TR: Record<string, string> = { '5dk': '5 dk', gun: 'günlük', ay: 'aylık' }
+const WINDOW_KEY_BY_LABEL: Record<string, string> = { '5 dk': '5dk', '5 sa': '5s', gün: 'gun', hafta: 'hafta', ay: 'ay', '5m': '5dk', '5h': '5s', day: 'gun', wk: 'hafta', mo: 'ay' }
 const WINDOW_ORDER = ['5dk', '5s', 'gun', 'hafta', 'ay']
 const windowRank = (key: string) => {
   const i = WINDOW_ORDER.indexOf(key)
@@ -110,8 +116,10 @@ const windowRank = (key: string) => {
 
 export const poolModels = (id?: string): string | undefined => (id ? ownOf(POOL_MODELS, id.toLowerCase()) : undefined)
 
-export const windowCellLabel = (w: OtherWindow): string | undefined =>
-  w.key === '5s' || w.key === 'hafta' ? undefined : ownOf(WINDOW_CELL_TR, w.key) ?? w.label
+export const windowLabelOf = (w: OtherWindow, lang: Lang = 'tr'): string => stringsOf(lang).cetvelWindowLabel(w.key) || w.label
+
+export const windowCellLabel = (w: OtherWindow, lang: Lang = 'tr'): string | undefined =>
+  w.key === '5s' || w.key === 'hafta' ? undefined : stringsOf(lang).cetvelCellTag(w.key) ?? w.label
 
 export function poolSlots(o?: Other): { shortWin?: OtherWindow; longWin?: OtherWindow } {
   if (!o || typeof o !== 'object') return {}
@@ -166,7 +174,7 @@ let etag: string | undefined
 let lastAskAt = -Infinity
 let lastOrder = -1
 let lastTime = 0
-type ClaudeView = { limits: Limit[]; at: number; ewma?: Record<string, Ewma> }
+type ClaudeView = { limits: Limit[]; at: number; ewma?: Record<string, Ewma>; plan?: string; windowKeys: string[] }
 let view: { others: Other[]; claude?: ClaudeView } | undefined
 let pending: Record<string, unknown> | undefined
 
@@ -197,32 +205,53 @@ class Refused extends Error {
 
 const linkKey = (l: Link) => `${l.port}:${l.token}`
 
-/** Whether a body is Cetvel's own: its snapshot says who wrote it. */
+/** Whether a body is the service's own: its snapshot says who wrote it (`cetvel`, or `kadran`). */
 function isCetvel(text: string): boolean {
   try {
     const body = JSON.parse(text) as { yazan?: unknown } | null
-    return !!body && typeof body === 'object' && body.yazan === 'cetvel'
+    return !!body && typeof body === 'object' && (body.yazan === 'cetvel' || body.yazan === 'kadran')
   } catch {
     return false
   }
 }
 
-async function readLink($: EngineInterface): Promise<Link | undefined> {
-  try {
-    const local = await $.env.get('LOCALAPPDATA')
-    if (!local) return undefined
-    const raw = JSON.parse(String(await $.fs.read(`${local.replace(/\\/g, '/')}/Cetvel/baglanti.json`))) as Record<string, unknown>
-    const port = raw.port
-    const token = raw.jeton
-    // only the port and the token are taken: the address is always this machine's
-    // loopback, whatever else the file names, so the token never goes anywhere else
-    if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) return undefined
-    if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{16,256}$/.test(token)) return undefined
-    if (distrusted === linkKey({ port, token })) return undefined
-    return { port, token }
-  } catch {
-    return undefined
+/** The folders the link file may be in, in the order they are tried (read only). */
+async function linkDirs($: EngineInterface): Promise<string[]> {
+  const dirs: string[] = []
+  const add = (d: unknown) => {
+    if (typeof d === 'string' && d.trim()) dirs.push(d.trim().replace(/\\/g, '/').replace(/\/$/, ''))
   }
+  try {
+    add(await $.env.get('KADRAN_DIZINI'))
+    add(await $.env.get('CETVEL_DIZINI'))
+    const local = await $.env.get('LOCALAPPDATA')
+    if (local) {
+      add(`${local.replace(/\\/g, '/').replace(/\/$/, '')}/Kadran`)
+      add(`${local.replace(/\\/g, '/').replace(/\/$/, '')}/Cetvel`)
+    }
+  } catch {
+    // no environment: no service
+  }
+  return [...new Set(dirs)]
+}
+
+async function readLink($: EngineInterface): Promise<Link | undefined> {
+  for (const dir of await linkDirs($)) {
+    try {
+      const raw = JSON.parse(String(await $.fs.read(`${dir}/baglanti.json`))) as Record<string, unknown>
+      const port = raw.port
+      const token = raw.jeton
+      // only the port and the token are taken: the address is always this machine's
+      // loopback, whatever else the file names, so the token never goes anywhere else
+      if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) continue
+      if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{16,256}$/.test(token)) continue
+      if (distrusted === linkKey({ port, token })) continue
+      return { port, token }
+    } catch {
+      // this folder has none: the next
+    }
+  }
+  return undefined
 }
 
 export async function within<T>($: EngineInterface, work: Promise<T>, ms: number): Promise<T> {
@@ -293,19 +322,41 @@ function leftOf(w: Window, now: number): number | undefined {
   return undefined
 }
 
-type CetvelForecast = { durum?: unknown; saatlik_hiz?: unknown; bitis_tahmini?: unknown }
+type CetvelForecast = {
+  durum?: unknown
+  saatlik_hiz?: unknown
+  bitis_tahmini?: unknown
+  aktif_saatlik_hiz?: unknown
+  gorev_orani?: unknown
+  sifirlamada_kullanim?: unknown
+}
+
+const fraction = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined)
+// a share of the window as the service writes it: a fraction (0.4), or already a percent
+const asPercent = (v: unknown): number | undefined => {
+  const n = fraction(v)
+  if (n === undefined) return undefined
+  return n <= 2 ? n * 100 : n
+}
 
 /**
- * A window's EWMA forecast (the pool's `tahmin`), as a pace: `saatlik_hiz` is the share
- * of the window used an hour; without it, the pace that reaches `bitis_tahmini` from
- * what is used now. None while Cetvel has no forecast ('tahmin_yok': too few samples).
+ * A window's EWMA forecast (the pool's `tahmin`), as a pace: the share of the window used
+ * an hour. The active pace times the share of the time it is active (`aktif_saatlik_hiz` x
+ * `gorev_orani`) when both are there, so idle time is never counted as use; else
+ * `saatlik_hiz`; else the pace that reaches `bitis_tahmini` from what is used now. The
+ * end "without a break" (`bitis_kesintisiz`) is never a forecast of the window. None while
+ * the service has no forecast ('tahmin_yok': too few samples).
  */
 export function ewmaOf(t: unknown, used: number, resetsAt: string, at: number): Ewma | undefined {
   if (!t || typeof t !== 'object') return undefined
   const f = t as CetvelForecast
   if (f.durum !== 'deneysel' && f.durum !== 'hazir') return undefined
   let ratePerHour: number | undefined
-  if (typeof f.saatlik_hiz === 'number' && Number.isFinite(f.saatlik_hiz) && f.saatlik_hiz >= 0) {
+  const active = fraction(f.aktif_saatlik_hiz)
+  const duty = fraction(f.gorev_orani)
+  if (active !== undefined && duty !== undefined && duty <= 1) {
+    ratePerHour = active * duty * 100
+  } else if (typeof f.saatlik_hiz === 'number' && Number.isFinite(f.saatlik_hiz) && f.saatlik_hiz >= 0) {
     ratePerHour = f.saatlik_hiz * 100
   } else {
     const end = typeof f.bitis_tahmini === 'string' ? Date.parse(f.bitis_tahmini) : NaN
@@ -315,12 +366,20 @@ export function ewmaOf(t: unknown, used: number, resetsAt: string, at: number): 
   }
   // a pace past the whole window an hour is no forecast, it is a glitch
   if (ratePerHour === undefined || !Number.isFinite(ratePerHour) || ratePerHour > 100) return undefined
-  return { ratePerHour, resetsAt, isReady: f.durum === 'hazir' }
+  const r = f.sifirlamada_kullanim && typeof f.sifirlamada_kullanim === 'object' ? (f.sifirlamada_kullanim as Record<string, unknown>) : undefined
+  const range = r ? { p10: asPercent(r.p10), p50: asPercent(r.p50), p90: asPercent(r.p90) } : undefined
+  const hasRange = range && (range.p10 !== undefined || range.p50 !== undefined || range.p90 !== undefined)
+  return {
+    ratePerHour,
+    resetsAt,
+    isReady: f.durum === 'hazir',
+    ...(hasRange ? { range: Object.fromEntries(Object.entries(range!).filter(([, v]) => v !== undefined)) as NonNullable<Ewma['range']> } : {}),
+  }
 }
 
-/** The line's lead: the figures after it are what is left, not what is used. */
-export const OTHER_LEAD = 'Diğer (kalan):'
-export const STALE_NOTE = '(Cetvel yanıt vermiyor)'
+/** The line's lead: the figures after it are what is used, as everywhere in the band. */
+export const OTHER_LEAD = 'Diğer (dolu):'
+export const STALE_NOTE = '(Kadran yanıt vermiyor)'
 
 /** The share still free, as the line shows it (a value kept from before `left` existed: what the used share leaves). */
 export const leftShown = (o: Other): number => {
@@ -330,12 +389,22 @@ export const leftShown = (o: Other): number => {
   return 0
 }
 
-/** One platform's words on the line, its tightest window named: "Codex %84 hafta". */
-export const otherText = (o: Other): string => `${o.name}${NB}%${leftShown(o)}${NB}${o.window}`
+/** The share used, as the line shows it. */
+export const usedShown = (o: Other): number => 100 - leftShown(o)
+
+const otherWindowText = (o: Other, lang: Lang): string => {
+  const key = ownOf(WINDOW_KEY_BY_LABEL, o.window) ?? o.windows?.find(w => w.label === o.window)?.key
+  return key ? stringsOf(lang).cetvelWindowLabel(key) : o.window
+}
+
+/** One platform's words on the line, its tightest window named: "Codex %16 hafta" / "Codex 16% wk" (used). */
+export const otherText = (o: Other, lang: Lang = 'tr'): string => `${o.name}${NB}${fmtPct(usedShown(o), lang)}${NB}${otherWindowText(o, lang)}`
 
 /** The whole line, as the hint holds it when the row had to cut it. */
-export const otherFull = (list: readonly Other[], isStale: boolean): string =>
-  `${OTHER_LEAD} ${list.map(o => `${o.name} %${leftShown(o)} ${o.window}`).join(' · ')}${isStale ? ` ${STALE_NOTE}` : ''}`
+export const otherFull = (list: readonly Other[], isStale: boolean, lang: Lang = 'tr'): string => {
+  const t = stringsOf(lang)
+  return `${t.otherLead} ${list.map(o => `${o.name} ${fmtPct(usedShown(o), lang)} ${otherWindowText(o, lang)}`).join(' · ')}${isStale ? ` ${t.otherStaleNote}` : ''}`
+}
 
 /**
  * What of the line fits `cols` cells on its one row (`glyph`: a letter's share of a cell).
@@ -348,16 +417,18 @@ export function fitOthers(
   cols: number,
   glyph: number,
   isStale = false,
+  lang: Lang = 'tr',
 ): { shown: Other[]; hidden: number; hasNote: boolean } {
   if (!Array.isArray(list) || list.length === 0 || !Number.isFinite(cols) || cols <= 0 || !Number.isFinite(glyph) || glyph <= 0) {
     return { shown: [], hidden: Array.isArray(list) ? list.length : 0, hasNote: false }
   }
+  const t = stringsOf(lang)
   const total = (picked: readonly Other[], hidden: number, hasNote: boolean) => {
-    let chars = OTHER_LEAD.length
+    let chars = t.otherLead.length
     let items = 1
     picked.forEach((o, i) => {
       // each but the last of the row is followed by a " ·"
-      chars += otherText(o).length + (i < picked.length - 1 || hidden > 0 ? 2 : 0)
+      chars += otherText(o, lang).length + (i < picked.length - 1 || hidden > 0 ? 2 : 0)
       items += 1
     })
     if (hidden > 0) {
@@ -365,14 +436,14 @@ export function fitOthers(
       items += 1
     }
     if (hasNote) {
-      chars += STALE_NOTE.length
+      chars += t.otherStaleNote.length
       items += 1
     }
     // the gaps are whole cells; one cell is kept spare so the row never touches the edge
     return Math.ceil(chars * glyph) + (items - 1) + 1
   }
   if (total(list, 0, isStale) <= cols) return { shown: [...list], hidden: 0, hasNote: isStale }
-  const narrow = list.map((o, i) => ({ o, i })).sort((a, b) => otherText(a.o).length - otherText(b.o).length || a.i - b.i)
+  const narrow = list.map((o, i) => ({ o, i })).sort((a, b) => otherText(a.o, lang).length - otherText(b.o, lang).length || a.i - b.i)
   for (const hasNote of isStale ? [true, false] : [false]) {
     const picked: { o: Other; i: number }[] = []
     for (const c of narrow) {
@@ -392,7 +463,8 @@ export function fitOthers(
 export function readSnapshot(body: unknown, now: number): { others: Other[]; claude?: ClaudeView } | undefined {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return undefined
   const s = body as { sema?: unknown; sira?: unknown; zaman?: unknown; havuzlar?: unknown }
-  if (s.sema !== 2 || !s.havuzlar || typeof s.havuzlar !== 'object' || Array.isArray(s.havuzlar)) return undefined
+  // schema 2 and every later one: a higher number only adds fields; the ones known are read
+  if (typeof s.sema !== 'number' || !Number.isFinite(s.sema) || s.sema < 2 || !s.havuzlar || typeof s.havuzlar !== 'object' || Array.isArray(s.havuzlar)) return undefined
   const order = typeof s.sira === 'number' && Number.isFinite(s.sira) ? s.sira : -1
   const at = typeof s.zaman === 'string' ? Date.parse(s.zaman) : NaN
   // an order that went back is an old answer, unless the service started over (newer time)
@@ -404,7 +476,7 @@ export function readSnapshot(body: unknown, now: number): { others: Other[]; cla
   let claude: ClaudeView | undefined
   for (const [id, raw] of Object.entries(s.havuzlar as Record<string, unknown>)) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
-    const pool = raw as { platform?: unknown; durum?: unknown; pencereler?: unknown; tahmin?: unknown; kaynak?: { okuma?: unknown; yas_sn?: unknown } }
+    const pool = raw as { platform?: unknown; durum?: unknown; pencereler?: unknown; tahmin?: unknown; plan?: unknown; kaynak?: { okuma?: unknown; yas_sn?: unknown } }
     if (pool.durum !== 'ok' && pool.durum !== 'bayat') continue
     const platform = String(typeof pool.platform === 'string' ? pool.platform : id.split('_')[0]).toLowerCase()
     const windows = pool.pencereler && typeof pool.pencereler === 'object' && !Array.isArray(pool.pencereler) ? (pool.pencereler as Record<string, Window>) : {}
@@ -424,9 +496,26 @@ export function readSnapshot(body: unknown, now: number): { others: Other[]; cla
         const e = reset && Object.prototype.hasOwnProperty.call(forecasts, name) ? ewmaOf(forecasts[name], percentUsed, reset, Number.isFinite(at) ? at : now) : undefined
         if (e) ewma[kind] = e
       }
+      // a model's own weekly counter ("alt:Fable")
+      for (const [key, w] of Object.entries(windows)) {
+        const m = /^alt:(.{1,40})$/.exec(key)
+        const left = m && w && typeof w === 'object' ? leftOf(w, now) : undefined
+        if (!m || left === undefined) continue
+        const name = m[1]!.trim()
+        if (!name) continue
+        const reset = typeof w.sifirlama === 'string' && Date.parse(w.sifirlama) > now ? w.sifirlama : undefined
+        limits.push({ kind: scopedKind(name), percentUsed: Math.round((1 - left) * 1000) / 10, label: name, ...(reset ? { resetsAt: reset } : {}) })
+      }
+      const plan = pool.plan && typeof pool.plan === 'object' ? (pool.plan as { kod?: unknown }).kod : undefined
       const read = typeof pool.kaynak?.okuma === 'string' ? Date.parse(pool.kaynak.okuma) : NaN
       if (limits.length > 0 && pool.durum === 'ok') {
-        claude = { limits, at: Number.isFinite(read) ? read : Number.isFinite(at) ? at : now, ...(Object.keys(ewma).length > 0 ? { ewma } : {}) }
+        claude = {
+          limits,
+          at: Number.isFinite(read) ? read : Number.isFinite(at) ? at : now,
+          windowKeys: Object.keys(windows),
+          ...(typeof plan === 'string' && plan.length <= 24 ? { plan: plan.toLowerCase() } : {}),
+          ...(Object.keys(ewma).length > 0 ? { ewma } : {}),
+        }
       }
       continue
     }
@@ -546,15 +635,25 @@ export async function lease($: EngineInterface, client: string, now: number): Pr
 }
 
 /** Queues figures for the service; the newest wins, sent on the next look. */
-export function send(source: 'oauth_usage' | 'yanit_ratelimits', limits: readonly Limit[], client: string, now: number): void {
+export function send(
+  source: 'oauth_usage' | 'yanit_ratelimits',
+  limits: readonly Limit[],
+  client: string,
+  now: number,
+  extra?: { limits?: unknown[]; extra_usage?: unknown },
+): void {
   if (!Number.isFinite(now)) return
   const body: Record<string, unknown> = { kaynak: source, okuma: new Date(now).toISOString(), istemci: client }
   for (const l of limits) {
     if (l.kind !== 'five_hour' && l.kind !== 'seven_day') continue
-    if (!(l.percentUsed >= 0 && l.percentUsed <= 100) || !l.resetsAt || !(Date.parse(l.resetsAt) > now)) continue
-    body[l.kind] = { utilization: l.percentUsed, resets_at: l.resetsAt }
+    if (!Number.isFinite(l.percentUsed) || l.percentUsed < 0 || !l.resetsAt || !(Date.parse(l.resetsAt) > now)) continue
+    body[l.kind] = { utilization: Math.min(100, l.percentUsed), resets_at: l.resetsAt }
   }
-  if (body.five_hour || body.seven_day) pending = body
+  // the plan's own list and its extra use go as they came (credentials never): Ultra has no
+  // five_hour, so none is sent for it
+  if (extra?.limits && extra.limits.length > 0) body.limits = sanitize(extra.limits)
+  if (extra?.extra_usage !== undefined) body.extra_usage = sanitize(extra.extra_usage)
+  if (body.five_hour || body.seven_day || body.limits) pending = body
 }
 
 function freshWindow(w: OtherWindow, now: number): OtherWindow {
@@ -593,13 +692,13 @@ function freshOther(o: Other, now: number): Other {
 }
 
 /** Claude's figures as the service last had them (from any chat, or the status line). */
-export function claudeOf(now: number): { limits: Limit[]; at: number } | undefined {
+export function claudeOf(now: number): { limits: Limit[]; at: number; plan?: string; hasFiveHour: boolean } | undefined {
   if (!view?.claude || !(isUp || now - lastOkAt < STALE_FOR_MS)) return undefined
   const limits = view.claude.limits.map(l => {
     const resetMs = l.resetsAt ? Date.parse(l.resetsAt) : NaN
-    return l.resetsAt && (!Number.isFinite(resetMs) || resetMs <= now) ? { kind: l.kind, percentUsed: 0 } : l
+    return l.resetsAt && (!Number.isFinite(resetMs) || resetMs <= now) ? { kind: l.kind, percentUsed: 0, ...(l.label ? { label: l.label } : {}) } : l
   })
-  return { limits, at: view.claude.at }
+  return { limits, at: view.claude.at, hasFiveHour: view.claude.windowKeys.includes('5s'), ...(view.claude.plan ? { plan: view.claude.plan } : {}) }
 }
 
 /** Cetvel's EWMA pace per window, while it answers (one slow look aside); else none: the band's own. */

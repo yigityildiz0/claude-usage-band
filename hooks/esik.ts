@@ -60,7 +60,8 @@ async function chatsOnDisk($: EngineInterface): Promise<string[]> {
   if (config) {
     try {
       for (const f of await $.fs.list(`${config}/plugins/data/${SHARED_FOLDER}`)) {
-        if (f.kind === 'file' && f.name.endsWith('.json')) ids.push(f.name.slice(0, -'.json'.length))
+        // (a name with a dot in front is the folder's own mark, no chat)
+        if (f.kind === 'file' && !f.name.startsWith('.') && f.name.endsWith('.json')) ids.push(f.name.slice(0, -'.json'.length))
       }
     } catch {
       // no shared folder yet: nothing kept there
@@ -93,6 +94,37 @@ async function chatsInStore($: EngineInterface): Promise<string[]> {
   }
 }
 
+/** How many chats' settings the store may keep before the ones nobody holds a shared file for are let go. */
+export const STORE_KEEP = 120
+
+/**
+ * The store keeps a record per chat for good; chats come and go. Past `STORE_KEEP` records, the ones whose chat has
+ * no shared file any more (that folder is swept by age and count) go, oldest names first, only as many as needed,
+ * and never this chat's. A small store is never touched. Returns how many went.
+ */
+export async function pruneStore($: EngineInterface, ownChat?: string): Promise<number> {
+  let keys: string[]
+  try {
+    keys = (await $.store.keys()).filter(k => k.startsWith(KEY_PREFIX))
+  } catch {
+    return 0
+  }
+  if (keys.length <= STORE_KEEP) return 0
+  const live = new Set(await chatsOnDisk($))
+  const doomed = keys.filter(k => k !== `${KEY_PREFIX}${ownChat}` && !live.has(k.slice(KEY_PREFIX.length)) && !live.has(k.slice(KEY_PREFIX.length).replace(/[^\w.-]/g, '_').slice(0, 80))).slice(0, keys.length - STORE_KEEP)
+  let gone = 0
+  for (const k of doomed) {
+    try {
+      await $.store.delete(k)
+      gone++
+    } catch {
+      // the next look tries again
+    }
+  }
+
+  return gone
+}
+
 /**
  * Once: every chat whose % was never set by hand and sits at an old default (40 or 80) goes
  * to the current default (whether on or off; only the % moves). Returns how many chats moved.
@@ -123,4 +155,17 @@ export async function raiseDefaults($: EngineInterface): Promise<number> {
   await keepSet($, DONE_KEY, DONE)
   if (moved > 0) $.ui.log(`kota-bandi: ${moved} sohbetin varsayılan otomatik sıkıştırma eşiği %${AT_DEFAULT}'e çekildi`, { to: 'debug' })
   return moved
+}
+
+// the exact count's basis (register.tsx `calibrate`): a free estimate this close to the one at the count keeps it
+const CALIB_DRIFT = 0.02
+
+/** Whether a stored count's estimate still matches this one: Tools and Other each within CALIB_DRIFT. */
+export function sameBasis(was: Partial<Record<'Tools' | 'Other', number>> | undefined, now: Record<'Tools' | 'Other', number>): boolean {
+  if (!was) return false
+  return (['Tools', 'Other'] as const).every(g => {
+    const a = was[g]
+    const b = now[g]
+    return typeof a === 'number' && Number.isFinite(a) && (a === b || Math.abs(a - b) <= CALIB_DRIFT * Math.max(a, b))
+  })
 }

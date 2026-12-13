@@ -91,7 +91,8 @@ async function restore($: EngineInterface): Promise<void> {
   if (!dir) return
   try {
     for (const f of await $.fs.list(`${dir}/depo`)) {
-      if (f.kind !== 'file' || !f.name.endsWith('.json')) continue
+      // (a name with a dot in front is the folder's own mark, no key)
+      if (f.kind !== 'file' || f.name.startsWith('.') || !f.name.endsWith('.json')) continue
       try {
         const key = keyOf(f.name)
         const value = await readFile($, `${dir}/depo/${f.name}`)

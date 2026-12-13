@@ -2,17 +2,67 @@
 
 English | [Türkçe](README.tr.md)
 
-A usage-quota band that sits right above the prompt box in Claude Code. It shows your
-5-hour and weekly limits, when you will run out at the current pace, how full the context
-window is, and compacts the conversation for you before it overflows. It is for anyone who
-hits Claude Code limits or a full context window in the middle of work.
+A usage-quota band that sits right above the prompt box in Claude Code. It shows how much of
+your plan's windows is **used** (weekly, the 5-hour window on plans that have one, and
+per-model weekly counters), when a window will run out at the current pace, how full the
+context window is (with its size, 200k or 1M), and compacts the conversation before it
+overflows.
 
-**The interface text is Turkish** (labels, notifications, `/kota` arguments). Only this
-README and the code comments are in English.
+It is for people who hit Claude Code limits or a full context in the middle of work and want
+to see it coming. The interface is in **English or Turkish** from the same code.
 
 This is a fork of Anant Raghunath's
 [usage-quota](https://github.com/anantraghunath/claude-code-usage-quota-mod) mod
 (MIT, version 0.1.6). The original license is kept in `LICENSE`.
+
+> **Compatibility:** new models or Claude Code updates can change what the usage service
+> returns or how the prompt area is laid out. If something breaks, please open an issue.
+
+## How it works at a glance
+
+```mermaid
+flowchart LR
+    U["Usage service<br/>api.anthropic.com/api/oauth/usage<br/>(at most every 2 min, all chats)"] --> P["Plan reading<br/>hooks/plan.ts"]
+    R["Figures carried by<br/>each Claude reply"] --> P
+    S["Session context usage<br/>$.session.usage"] --> C["Context fill<br/>Messages / Tools / Other"]
+    P --> L["Learned pace<br/>median of the last 8 windows"]
+    K["Kadran (optional)<br/>127.0.0.1 EWMA pace"] -.-> F
+    P --> F["Forecast<br/>hooks/tahmin.ts"]
+    L --> F
+    F --> B["Band above the prompt box"]
+    C --> B
+    F --> T["Early-exhaustion toast<br/>once per window"]
+    C --> A["Auto-compact<br/>at the chat's threshold"]
+```
+
+Readings come from the usage service and from what each reply already carries; the forecast
+blends this window's pace with your usual one. The context fill drives the band's context row
+and the auto-compact runner. Kadran is optional and only refines the pace (dashed line).
+
+## Features
+
+- **Used share of every window:** each limit shows what is used (`91% used` / `%91 doldu`);
+  the bar fills to it, and a tick marks where the current pace ends at the reset. 99.6% reads
+  `99%`, never full until 100%.
+- **Plan-aware windows:** the plan's shape is read from the usage answer. Plans without a
+  5-hour window (Ultra) never draw one; a model's own weekly counter gets its own row
+  (`Weekly · <model>`) and never raises the general warning.
+- **Run-out forecast:** when a window is on course to fill before it resets, the band says
+  when (`~23:12`), marked `(est.)` while too little of the window has been seen.
+- **Effective binding window:** the window that holds you back first is named in the headline.
+- **Early-exhaustion warning:** one notification per window period, shared by all chats.
+- **Context window:** size (`200k`, `1M`), fill percentage, free tokens, and a split into
+  Messages, Tools and Other.
+- **Compact button and auto-compact:** a **Compact** button (`Compacting…` while it runs) and
+  per-chat automatic compaction, on by default at 75%, adjustable with `−` / `+`.
+- **Views:** Detailed, Compact, a one-line Strip, or Off; shared by all chats.
+- **Which windows (`gorunum`):** weekly only (default), weekly + model counter, every window,
+  or context only.
+- **Offline and rate-limited states** are shown in every view instead of stale numbers.
+- **One band only:** if the same mod is installed from two marketplaces, one copy draws and
+  the other stays silent (`hooks/sahip.ts`).
+- **Resource guard:** shared files are rotated daily, background work slows when the chat is
+  idle, and in-memory sets are capped (`hooks/kaynak.ts`, `tests/kaynak.test.tsx`).
 
 ## Install
 
@@ -20,8 +70,8 @@ This is a fork of Anant Raghunath's
 /plugin install kota-bandi --marketplace yigityildiz0/claude-usage-band
 ```
 
-This one-step install line works on Claude Code 2.1.275 or later. If your version does not
-recognise it, add the marketplace first and install from it:
+This one-step line works on Claude Code 2.1.275 or later. If your version does not recognise
+it, add the marketplace first and install from it:
 
 ```
 /plugin marketplace add yigityildiz0/claude-usage-band
@@ -30,126 +80,214 @@ recognise it, add the marketplace first and install from it:
 
 Afterwards, run `/reload-plugins` in open chats.
 
-## What it shows
+## Usage
 
-- **5 Saat (5-hour) and Haftalık (weekly) limits:** share used, time to reset, and a grey
-  tick on the bar for "at this pace, at most X% by the reset". If a limit will fill before
-  its reset, the band says when ("bugün 14:20 (2sa 3dk sonra)").
-- **Etkin kalan (effective time left):** the two windows are read together. The one that
-  binds first (full, filling first, or with the least left) is named and underlined. If both
-  are full, it gives the time use opens up again.
-- **Early-exhaustion warning:** one notification per window period, shared by all chats, when
-  a window is on course to fill at least 15 minutes before its reset and there is enough data
-  to say so. Early in a window the forecast is marked "(tahmini)".
-- **Context:** fill percentage, split into Messages, Tools and Other.
-- **Compact button and auto-compact:** a **Sıkıştır** button, plus per-chat automatic
-  compaction. It is on by default at 75%; the threshold moves in 5-point steps (15% to 95%)
-  with the `−` and `+` buttons.
+### Plugin options
 
-## Three views
-
-The view is shared by all chats and remembered.
-
-| View | What stays | How |
+| Option | Values | Default |
 |---|---|---|
-| **Detaylı** (detailed) | Everything: header, both windows, context breakdown, other-platform table | `▲` or `/kota detaylı` |
-| **Kısa** (short) | Header, controls and the three bars on one row (stacked if they do not fit) | `▼` or `/kota kısa` |
-| **Gizli** (hidden) | A small square button on the right; its dot shows the state of the tightest limit (or the context). Hover for a one-line summary. Press it to return to the last open view | `Gizle` or `/kota gizli` |
+| `dil` (language) | `tr`, `en`, `otomatik` (follows Claude Code's `language` setting, then `LC_ALL` / `LC_MESSAGES` / `LANG`, then the system locale) | `tr` |
+| `gorunum` (band view) | `hafta` weekly window · `hafta-model` weekly + a model's own weekly counter · `hepsi` every window of the plan · `baglam` context only | `hafta` |
 
-`/kota` alone turns the band on or off (persistent); auto-compact keeps running while it is
-off. When the window is too short for the detailed view, the band draws the short view
-without changing your setting.
+The context fill is always shown. Forecasts and warnings follow the windows that are shown.
+`python scripts/paketle.py` builds one zip per `gorunum` value with that value as the default
+(into `dist/`, which is not committed).
 
-The band lays out without overflow at any width of 20 columns or more: two blocks side by
-side on wide screens, stacked on narrow ones, with the percentages and the threshold always
-fully visible. See [docs/tasarim.md](docs/tasarim.md) (in Turkish) for the breakpoints.
+### `/kota` command
 
-Colours: text uses the theme's own colours; the bars and dots are mid tones with at least 3:1
-contrast on both dark and light backgrounds. The subscription plan name is never shown.
-
-## Optional: other platforms through Burette
-
-[Burette](https://github.com/yigityildiz0/burette) is a local usage service (a Rust daemon,
-Windows) that tracks the quotas of other AI
-tools. If it is running, the band talks to it; if not, nothing is shown and the band works on
-its own.
-
-| What | How |
+| Command | Effect |
 |---|---|
-| Connection | Reads only `port` and the token from `%LOCALAPPDATA%\Cetvel\baglanti.json` (the directory keeps the service's earlier name). The address is always `http://127.0.0.1:<port>`. The token stays in memory and is never logged, drawn or stored. On a 401 the file is re-read once. |
-| Claude figures | The Claude limits the band already reads are sent to the service. |
-| One asker | Before the 2-minute plan query, the band asks the service for a lease. If another chat holds it, this chat does not ask and reads that chat's result from the service instead. |
-| Other platforms | Polled every 10 seconds (ETag/304). The detailed view lists each connected pool with the share **left** in its windows, plus reset times and model names on hover. Plan names are never shown. Narrow bands drop to two-row cards; on the one-line summary the tightest pools stay and the rest become `+N`. |
-| Forecast | The service's EWMA pace is used when its reset matches the band's window. For the weekly window only a verified (`hazir`) forecast counts; experimental ones are ignored because a short burst would be spread over the whole week. Otherwise the band's own damped pace is used. |
-| Service goes quiet | Exponential back-off (5 to 60 s); the line greys out and reads "(Cetvel yanıt vermiyor)", then disappears after 10 minutes. |
+| `/kota` | Turns the band on or off (persistent); auto-compact keeps running while off |
+| `/kota detailed` (`ayrıntılı`, `detaylı`) | Detailed view |
+| `/kota compact` (`kısa`, `short`) | Compact view |
+| `/kota strip` (`şerit`, `mini`; legacy `gizli`, `hide`) | One-line strip |
+| `/kota off` (`kapat`) / `/kota on` (`aç`, `show`) | Hide or show the band |
+| `/kota dil en` · `/kota dil tr` · `/kota dil otomatik` | Switch language live (also `/kota lang en\|tr\|auto`); kept and synced across chats |
 
-Why HTTP: the mod engine's `$.http.fetch` can reach the loopback address; `$.process` exists
-only in the CLI and would spawn a process every few seconds; reading the snapshot file alone
-could neither post the figures nor take the lease.
+### Views
+
+| View | What it shows |
+|---|---|
+| **Detailed** (`detayli`) | Headline, controls, one bar per shown window with run-out and reset notes, the context breakdown, and the other-platform table when Kadran runs |
+| **Compact** (`kisa`) | One-line headline, controls and labelled bars on 1, 2 or 3 rows depending on width |
+| **Strip** (`serit`) | A single clickable, keyboard-focusable row: status dot, tightest window and context fill (`Auto 75%` on the right when wide). One click or `Enter` returns to the last open view |
+| **Off** | Nothing above the prompt box |
+
+Every view lays out from 20 columns up without overlapping or clipped numbers. When the height
+(`maxRows`) is tight, the other-platform table folds into one summary line before the detailed
+view gives way to the compact one. Breakpoints: [docs/tasarim.md](docs/tasarim.md) (Turkish).
+
+## How the forecast works
+
+All of it lives in `hooks/tahmin.ts` as pure functions of a reading, the time and the pace.
+
+1. **Your usual pace.** At each window change the previous window's peak is kept; the median of
+   the last 8 peaks is your typical use per window (50% until something is learned).
+2. **This window's pace.** `own = (used − skip) / elapsed`. `skip` is the one-off jump the first
+   reply of a reopened chat makes by re-reading its old context; it stays in the used share but
+   is left out of the pace.
+3. **Blend.** `weight = elapsed / (elapsed + 0.25 × window)`, so this window's own pace counts for
+   half once a quarter of the window has passed:
+   `rate = weight × own + (1 − weight) × typical / window`.
+4. **Kadran's pace (optional).** When Kadran holds a forecast for the same window (reset within
+   10 minutes), its EWMA pace is used instead, if it is not faster than the window allows
+   (100%/h for 5 hours, 20%/h for weekly). For windows of a day or more only a verified
+   (`hazir`) forecast counts, capped at 4 × (used + 1) / elapsed, so one short burst is not read
+   as the pace of the whole week.
+5. **Run-out time.** `projected = used + rate × remaining` and
+   `runOutAt = now + (100 − used) / rate`. The window "runs out" only if `projected` reaches 100%
+   at least one minute before the reset.
+6. **Rough or firm.** A forecast is marked `(est.)` while fewer than 3 whole percent have been
+   used since the window opened, before a quarter of the window, or before half of it while no
+   past window is learned.
+7. **Colour.** Used ≥ 75% is amber, ≥ 90% red. A firm run-out raises it to amber from 30% used
+   and red from 85%; a rough one to amber from 60%. A window opens green whatever the pace.
+8. **Binding window.** A full window first (the one that opens last), else the one that runs out
+   first, else the one with the most used (weekly on a tie). Per-model counters never bind.
+9. **Early warning.** A toast fires when a firm forecast runs out at least 15 minutes before the
+   reset with at least 30% used, holds for 90 seconds, and (when Kadran gives a range) even its
+   low end runs out. Once per window, for all chats.
+
+## Auto-compact
+
+Each chat has its own setting: on by default at 75%, from 15% to 95% in 5-point steps.
+
+```mermaid
+flowchart TD
+    A["Context % read<br/>(every reply and look)"] --> B{"Auto-compact on<br/>with a threshold?"}
+    B -- "no" --> Z["Nothing"]
+    B -- "yes" --> C{"Context % below<br/>the threshold?"}
+    C -- "yes" --> D["Clear a stuck hold, if any"]
+    C -- "no" --> W{"Engine's threshold at or under<br/>the band's %?"}
+    W -- "yes" --> X["Band stands back: no ask, no compaction;<br/>it shows 'engine N%'"]
+    W -- "no" --> E{"Waiting for an answer, stuck, reply running,<br/>compacting, or compacted in the last 3 min?"}
+    E -- "yes" --> Z
+    E -- "no" --> F["Toast, then after 1 s:<br/>compact through the session"]
+    F --> G{"A reply started meanwhile?"}
+    G -- "yes" --> H["Postpone: the end of the turn<br/>checks again"]
+    G -- "no" --> I{"Compaction started?"}
+    I -- "refused" --> J["Retry every 2 s, switching between<br/>direct compaction and typed /compact<br/>(up to 6 tries)"]
+    J -- "all refused" --> K["Hold as stuck and say so"]
+    J -- "started" --> L["Re-read the context %"]
+    I -- "started" --> L
+    L --> M{"Still at or above the threshold?"}
+    M -- "yes" --> N["Say so once and stay held"]
+    M -- "no" --> O["Release the hold"]
+```
+
+Turning auto-compact on, or changing the threshold, while the context is already past it does
+not compact at once: the band asks with its own buttons (compact now, or wait for the next compaction). The desktop
+app has no direct compaction, so there the band types `/compact`; which way works is learnt from
+a compaction that started, never from one refusal (`hooks/register.tsx`).
+
+Claude Code's own compaction is independent of mods, and it runs mid-turn too (the band waits
+for the turn to end). Recommended: set `autoCompactWindow` in `settings.json` (for example
+`400000`: a 1M window then compacts at about 37%) and leave `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`
+unset. The engine goes first: when its threshold is at or under the band's %, the band stands
+back (no ask, no compaction) and shows the engine's instead (`engine 37%`). Without
+`autoCompactWindow`, keep `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` above 95 (for example `97`) or unset,
+so the band's threshold acts first.
+
+A few holds keep it from repeating itself: an ask left unanswered for a minute counts as "now";
+a "stuck" hold (the compaction was refused, or the context is still past the %) is tried again
+when a turn ends 5 minutes later; after any compaction the band waits 3 minutes, and for the
+next reply's %, so a stale % never fires a second one.
+
+## Sharing with Piksel Ofis
+
+[Claude Pixel Office](https://github.com/yigityildiz0/claude-pixel-office) (`piksel-ofis`) also
+offers auto-compact and shows the plan's pace. The two mods share one folder,
+`~/.claude/plugins/data/claude-auto-compact/`, so a chat has one setting, one runner and one
+forecast.
+
+```mermaid
+flowchart LR
+    subgraph KB["kota-bandi"]
+        F["Forecast"]
+        S["Auto-compact<br/>setting"]
+        H["Heartbeat<br/>every 5 s"]
+    end
+    subgraph D["plugins/data/claude-auto-compact/"]
+        T["kota-tahmin.json<br/>(account-wide)"]
+        C["chat-id.json<br/>isOn, at, t"]
+        A["kota-bandi.chat-id.alive"]
+    end
+    subgraph PO["piksel-ofis"]
+        P["Same pace for<br/>the same window"]
+        Q["Threshold control<br/>in its pane"]
+        R["Leaves compaction to the band<br/>while the beat is under 20 s old"]
+    end
+    F -- "at most every 30 s,<br/>or on a change" --> T --> P
+    S <--> C <--> Q
+    H --> A --> R
+```
+
+| File | Written by | Content |
+|---|---|---|
+| `kota-tahmin.json` | the band | `{ at, list: [{ kind, percent, resetsAt, status, projected, runOutAt }] }` for every window with a reset (`status` is `ok` or `out`; `runOutAt` is 0 when none). Last writer wins: one account. |
+| `<chat>.json` | either mod | `isOn`, `at`, and `t` (time of a press, 0 for a default). A change in either mod reaches the other within about 3 seconds. |
+| `kota-bandi.<chat>.alive` | the band | Timestamp, rewritten every 5 s while armed (also in the Strip and Off views; not while the band asks, or is stuck because no compaction would start). Per chat, so a chat without the band still gets its compaction. |
+
+The folder is swept once a day: beat files older than a day or beyond the newest 60, and chat
+settings older than 30 days or beyond the newest 100 (never the open chat's own file).
+`hooks/shared.ts` defines this format and is kept identical in both mods.
+
+## Updating
+
+```
+/plugin marketplace update claude-usage-band
+/plugin update kota-bandi@claude-usage-band
+```
+
+Then run `/reload-plugins` in open chats. Settings carry over: the stored `gizli` view becomes
+the Strip, and old default thresholds (40%, 80%) move to 75% once; thresholds set by hand are
+kept. See [CHANGELOG.md](CHANGELOG.md).
+
+## Troubleshooting
+
+| Symptom | What to check |
+|---|---|
+| No band after install | Run `/reload-plugins` in the open chat. The one-line install needs Claude Code 2.1.275 or later. |
+| The band vanished | `/kota` toggles it; run `/kota` or `/kota strip`. |
+| Wrong language | Set the `dil` option or run `/kota dil en` / `/kota dil tr`. |
+| No 5-hour row | The default `gorunum` is `hafta` (weekly only); use `hepsi`. Plans without a 5-hour window never show one. |
+| Two bands, or a warning that two are on | The original `usage-quota` mod is also loaded: `claude plugin uninstall usage-quota@claude-code-usage-quota-mod`, then `/reload-plugins`. The band never changes that mod's settings; on first install it copies its auto-compact settings and learned pace once. |
+| Numbers greyed or marked old | The usage service could not be read (offline, timeout, 429). The band backs off 2, 5, then 15 minutes, or what the service asks. |
+| Settings not remembered | The engine's store (`~/.claude/plugins/store/kota-bandi_*.json`) may be damaged. The band detects it at startup, keeps each key in its own file under `~/.claude/plugins/data/kota-bandi/depo/`, retries every 5 minutes and moves the values back. To repair by hand: back up and delete the store file, then `/reload-plugins`. |
+| Auto-compact never fires | The engine may compact first (the band then shows `engine N%`; see `autoCompactWindow` and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` above), or a "stuck" hold is on after failed tries: press **Compact** once. |
+| No other-platform table | Kadran is optional and must be running. |
 
 ## Privacy
 
-- The band makes **no model calls** and has no telemetry.
-- Network: one query to `api.anthropic.com/api/oauth/usage` (the same data the app's own
-  "Plan usage limits" panel reads), through the session's own credential, which the mod never
-  sees. At most once every 2 minutes across all chats. If Burette runs, requests also go to
-  `127.0.0.1`, and only there.
-- Files written: the mod's settings store under `~/.claude/plugins/store/`, a fallback folder
-  `~/.claude/plugins/data/kota-bandi/` and the shared auto-compact folder described below.
-  Nothing is sent anywhere else.
+- **No model calls, no telemetry.**
+- **Network:** `api.anthropic.com/api/oauth/usage` (the data of the app's own "Plan usage
+  limits" panel), at most once every 2 minutes across all chats, through the session's own
+  credential, which the mod never sees. `127.0.0.1` only if Kadran runs. Both hosts are
+  declared in `plugin.json` (`network.hosts`).
+- **Kadran token:** read from Kadran's `baglanti.json` (`KADRAN_DIZINI`, `CETVEL_DIZINI`, then
+  `%LOCALAPPDATA%\Kadran`, then `%LOCALAPPDATA%\Cetvel`), kept in memory only, never logged,
+  drawn or stored. The address is always `http://127.0.0.1:<port>`. The band sends Kadran a hash
+  of the chat id, never the id.
+- **Files written:** the engine store under `~/.claude/plugins/store/`, the fallback folder
+  `~/.claude/plugins/data/kota-bandi/` (including the usage answer's key names and types, never
+  values or tokens), and the shared folder above.
+- **Plan names are never shown.**
 
-## If the original usage-quota mod is also on
+## Optional: other platforms through Kadran
 
-Both together mean two bands, two auto-compact runners and double queries to the usage
-service. At startup and once a minute the band checks, and shows a one-line warning
-("İki kota bandı açık: ...") when the original is enabled, or disabled but still loaded in an
-open chat. To remove it for good:
+[Kadran](https://github.com/yigityildiz0/kadran) (formerly Burette / Cetvel) is a local usage
+service (a Rust daemon, Windows) that tracks quotas of other AI tools. If it is running, the
+band lists each connected pool with the share used, polls it every 10 seconds (ETag/304), sends
+it the Claude figures it already reads, and takes a lease before the 2-minute plan query so only
+one chat asks. If it goes quiet the band backs off (5 to 60 s), greys the section, and drops it
+after 10 minutes. Without Kadran the band works on its own.
 
-```
-claude plugin uninstall usage-quota@claude-code-usage-quota-mod
-```
+## Related projects
 
-then `/reload-plugins` in open chats (setting it to `false` does not unload it from a running
-chat). Kota Bandı never enables or disables the original and never writes to its settings; on
-first install it reads the original's auto-compact settings and learned pace once and copies
-them.
-
-## If the settings store is corrupted
-
-The engine's settings store (`~/.claude/plugins/store/kota-bandi_*.json`) was once filled with
-NUL bytes during a write: reads came back empty and writes failed. At startup the band tests
-the store (write, read back). If it is broken, the band shows one notification, keeps each key
-in a small file of its own under `~/.claude/plugins/data/kota-bandi/depo/`, retries every 5
-minutes, and moves the values back when the store recovers. To repair by hand: back up and
-delete the store file, then run `/reload-plugins`; the engine recreates it.
-
-## Differences from the original
-
-- All text is Turkish; percentages in Turkish style (%60), durations in g/sa/dk; 99.6% is
-  shown as %99, never as full.
-- The threshold field showed one digit on desktop ("4" for "40"); the text box was replaced
-  by a plus/minus control that is fully visible on every surface.
-- Three views, the Burette integration, shared auto-compact settings and store recovery are
-  new.
-- The usage rate learned by the original and its per-chat settings are taken over once.
-- An exact context count (about 320 requests) is taken in one chat every 2 minutes, and the
-  result is shared with the others.
-- After `/clear`, the new chat id continues with the old chat's auto-compact setting.
-
-## Sharing auto-compact with another mod
-
-If two mods offer auto-compact, there should be one setting and one runner. Kota Bandı uses
-the convention below, so another mod can follow it:
-
-| Rule | How |
-|---|---|
-| Shared setting | One file per chat: `~/.claude/plugins/data/claude-auto-compact/<chat>.json` (`isOn`, `at`, `t`). Changing it in either mod reaches the other within about 3 seconds. |
-| One runner | Kota Bandı writes `kota-bandi.alive` every 5 s (also in the hidden view). Another mod should not compact while that file is less than 20 s old. |
-| Alone | Whichever mod is installed alone does the compaction. |
-| Claude Code's built-in compaction | It is independent of mods. If `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` is lower than the mod's threshold (for example 60), the app compacts first. Keep it above the highest mod threshold (95%), such as 97, or leave it unset. |
-| Default | On, 75%, in a new chat. Older versions' 40% and 80% defaults are moved to 75% once; a threshold that was set by hand is never touched. |
-
-Two writers never edit the same file: each mod writes only its own `.alive` file.
+- [Claude Pixel Office](https://github.com/yigityildiz0/claude-pixel-office): shares the
+  auto-compact setting and the forecast with this band.
+- [Kadran](https://github.com/yigityildiz0/kadran): optional local usage service for other platforms.
+- [usage-quota](https://github.com/anantraghunath/claude-code-usage-quota-mod): the original mod.
 
 ## Uninstall
 
@@ -157,24 +295,17 @@ Two writers never edit the same file: each mod writes only its own `.alive` file
 claude plugin uninstall kota-bandi@claude-usage-band
 ```
 
-then `/reload-plugins` in open chats. The small files the band wrote (see Privacy) can be
-deleted by hand: `~/.claude/plugins/data/kota-bandi/`. Leave
-`~/.claude/plugins/data/claude-auto-compact/` alone if another mod still shares it.
-
-## Troubleshooting
-
-| Symptom | What to check |
-|---|---|
-| No band after install | Run `/reload-plugins` in the open chat. Check that Claude Code is 2.1.275 or later for the one-line install. |
-| The band vanished | `/kota` alone toggles it, so you may have switched it off: run `/kota` again. In the hidden view only a small square button stays at the right edge. |
-| Two bands, or a warning that two are on | The original usage-quota mod is also loaded; see "If the original usage-quota mod is also on". |
-| Settings are not remembered | See "If the settings store is corrupted". |
-| No other-platform table | Burette is optional and must be running; without it nothing is shown. |
+then `/reload-plugins` in open chats. `~/.claude/plugins/data/kota-bandi/` can be removed by
+hand; keep `~/.claude/plugins/data/claude-auto-compact/` if Piksel Ofis still uses it.
 
 ## Development
 
-See [AGENTS.md](AGENTS.md). Run `claude plugin validate .` and `claude plugin test .` from the
-repository root.
+See [AGENTS.md](AGENTS.md). From the repository root:
+
+```
+claude plugin validate --strict .
+claude plugin test .
+```
 
 ## License
 

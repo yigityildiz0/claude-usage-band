@@ -1,3 +1,4 @@
-# local working notes and generated output stay out of the repository
+# local working notes, generated output and release zips stay out of the repository
 .plan/
 graphify-out/
+dist/

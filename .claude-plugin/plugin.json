@@ -1,7 +1,7 @@
 {
   "name": "kota-bandi",
-  "version": "0.5.0",
-  "description": "Turkish usage-quota band above the prompt box: 5-hour and weekly limits, effective time left and run-out forecast, context fill, one-click and automatic compaction, detailed, short and hidden views, optional other-platform quotas via the Burette service. A fork of usage-quota 0.1.6.",
+  "version": "0.10.4",
+  "description": "Usage-quota band above the prompt box, in English or Turkish: used share of the 5-hour (Max/Pro), weekly and per-model weekly windows, run-out forecast, context fill (200k/1M), one-click and automatic compaction, detailed, compact and one-line strip views, optional other-platform quotas through Kadran. A fork of usage-quota 0.1.6.",
   "author": {
     "name": "Yiğit Yıldız (fork); original author Anant Raghunath"
   },
@@ -16,7 +16,29 @@
     "compact",
     "mod",
     "kota",
-    "kullanım"
+    "kullanım",
+    "bağlam",
+    "sıkıştırma"
   ],
-  "types": "./types/index.d.ts"
+  "types": "./types/index.d.ts",
+  "network": {
+    "hosts": [
+      "api.anthropic.com",
+      "127.0.0.1"
+    ]
+  },
+  "userConfig": {
+    "dil": {
+      "type": "string",
+      "title": "Dil / Language",
+      "description": "Arayüz dili: tr (Türkçe), en (English) veya otomatik (sistem/Claude dili). Varsayılan: tr.",
+      "default": "tr"
+    },
+    "gorunum": {
+      "type": "string",
+      "title": "Bant görünümü / Band view",
+      "description": "Bantta hangi kota pencereleri görünsün (bağlam doluluğu her zaman görünür): hafta (varsayılan: yalnız haftalık), hafta-model (haftalık + model sayacı, ör. Fable), hepsi (planın tüm pencereleri: 5 saatlik + haftalık + model sayaçları), baglam (yalnız bağlam). / Which quota windows the band shows (context fill is always shown): hafta (default: weekly only), hafta-model (weekly + a model counter, e.g. Fable), hepsi (every window of the plan: 5-hour + weekly + model counters), baglam (context only).",
+      "default": "hafta"
+    }
+  }
 }
