@@ -195,6 +195,13 @@ function world(on: On, rateLimits: SessionRateLimit[], o: Options = {}): World {
 }
 
 const MEASURE = { context: { window: 1_000_000, tokens: 158_000, percent: 16 }, rateLimits: [], changed: [] }
+// 0.11: a window's row answers in the order it is asked: what is left, when it resets, where the pace ends (it was the
+// pace, then the reset). Its texts, joined: "%54 kaldı·sıfırlama Çar 16:00 (3 g 7 sa)·Dönem sonu ~%81 dolu"
+const noteRe = (reset: string, pace: string) => new RegExp(`%\\d+ kaldı·?sıfırlama ${reset}·?${pace}$`)
+const OWN_5H = noteRe(`\\d\\d:\\d\\d \\(3${NB}sa${NB}2\\d${NB}dk\\)`, `Dönem sonu ~%\\d+ dolu${NB}\\(tahmini\\)`)
+const EWMA_5H = noteRe(`\\d\\d:\\d\\d \\(3${NB}sa${NB}24${NB}dk\\)`, '▲?Bitiş ~\\d\\d:\\d\\d')
+const OWN_WEEK = noteRe(`[^()]+ \\(3${NB}g${NB}7${NB}sa\\)`, 'Dönem sonu ~%81 dolu')
+const EWMA_WEEK = noteRe(`[^()]+ \\(3${NB}g${NB}[67]${NB}sa\\)`, '▲?Bitiş ~[^()]+')
 const ON_TRACK: SessionRateLimit[] = [
   { kind: 'five_hour', percentUsed: 8, resetsAt: iso(3 * HOUR + 24 * MIN) },
   { kind: 'seven_day', percentUsed: 46, resetsAt: iso(3 * 24 * HOUR + 7 * HOUR) },
@@ -221,8 +228,8 @@ test('the band speaks Turkish on every surface', async ($, on) => {
     expect(await ui.find({ text: '%8 doldu' })).toBeDefined()
     expect(await ui.find({ text: '%46 doldu' })).toBeDefined()
     // the weekly window is past half way: a firm forecast; the 5 hour one is early: "tahmini"
-    expect(await ui.find({ text: new RegExp(`^Dönem sonu ~%81 dolu · sıfırlama .+ \\(3${NB}g${NB}7${NB}sa\\)$`) })).toBeDefined()
-    expect(await ui.find({ text: new RegExp(`^Dönem sonu ~%\\d+ dolu${NB}\\(tahmini\\) · sıfırlama `) })).toBeDefined()
+    expect(await ui.find({ text: OWN_WEEK })).toBeDefined()
+    expect(await ui.find({ text: OWN_5H })).toBeDefined()
     // no repetitive "Etkin doluluk" summary line in the detailed view
     expect(await ui.find({ text: /^Etkin doluluk/ })).toBeUndefined()
     expect(await ui.find({ text: /used|free of|On track|Weekly|resets in|Max|Plus|Pro\b/ })).toBeUndefined()
@@ -277,7 +284,7 @@ test('a pace that runs out says when, in Turkish, short view too', async ($, on)
   expect(await ui.find({ text: /^Bu hızla 5 saatlik limit ~\d\d:\d\d civarı dolar \(tahmini\)/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: '▲' })).toBeDefined()
   // the hour it runs out, "tahmini", and the reset time + duration
-  expect(await ui.find({ text: new RegExp(`^Bitiş ~\\d\\d:\\d\\d${NB}\\(tahmini\\) · sıfırlama \\d\\d:\\d\\d \\(4${NB}sa\\)$`) })).toBeDefined()
+  expect(await ui.find({ text: noteRe(`\\d\\d:\\d\\d \\(4${NB}sa\\)`, `▲Bitiş ~\\d\\d:\\d\\d${NB}\\(tahmini\\)`) })).toBeDefined()
   expect(await ui.find({ text: '%70 doldu' })).toBeDefined()
   await ui.press({ key: 'collapse' })
   expect(await ui.find({ type: 'Text', text: '5 Saat' })).toBeDefined()
@@ -345,15 +352,16 @@ test('a mode set in another chat is taken over, a press is never undone', async 
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
   // another chat folds the band
   w.store.set('view', { mode: 'kisa', last: 'kisa', t: NOW + 1 })
-  await clock.advance(2 * SEC)
+  // (looked at with every tick of the one timer: 5 s)
+  await clock.advance(6 * SEC)
   expect(await ui.find({ type: 'Text', text: /^Hafta$/ })).toBeDefined()
   // a press here is newer than what the store holds: it stays, look after look
   await ui.press({ key: 'collapse' })
-  await clock.advance(5 * SEC)
+  await clock.advance(6 * SEC)
   expect(await ui.find({ type: 'Text', text: /^Haftalık$/ })).toBeDefined()
   // an older record turning up later changes nothing
   w.store.set('view', { mode: 'gizli', last: 'kisa', t: NOW + 1 })
-  await clock.advance(3 * SEC)
+  await clock.advance(6 * SEC)
   expect(await ui.find({ type: 'Text', text: /^Haftalık$/ })).toBeDefined()
   await ui.unmount()
 })
@@ -786,7 +794,7 @@ test('a reading that fails after a compaction never starts a second one', async 
 
 // --- auto compact repair: the engine first, holds that lapse, no second compaction on a stale % ---
 
-const ALIVE = `${CONFIG}/plugins/data/claude-auto-compact/kota-bandi.sohbet-1.alive`
+const SHARED_DIR = `${CONFIG}/plugins/data/claude-auto-compact`
 const summary = () => ({ messages: [{ role: 'user', text: 'özet', toolUses: [] }] }) as never
 
 // the context at a % (undefined: no reply since a compaction), the breakdown with `extra` over it
@@ -817,9 +825,10 @@ test("the engine compacting first (its threshold at or under the %): the band ne
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await w.clock.advance(5 * SEC)
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  // 75 to 40: the context is at 40%, the engine's 367k of 1M is 36.7%: it comes first, so nothing to ask
-  for (let i = 0; i < 7; i++) await ui.press({ key: 'autoDown' })
-  expect(await ui.find({ type: 'Text', text: '%40' })).toBeDefined()
+  // nobody chose a %: the band follows Claude's, 367k of 1M (36.7%), as the one number; + has nowhere to go
+  expect((await ui.find({ type: 'Button', key: 'autoUp' }))!.props.dimColor).toBe(true)
+  await ui.press({ key: 'autoUp' })
+  expect(await ui.find({ type: 'Text', text: /^%(75|40)$/ })).toBeUndefined()
   expect(await ui.find({ type: 'Button', key: 'askNow' })).toBeUndefined()
   expect(await ui.find({ type: 'Text', text: 'Claude %37' })).toBeDefined()
   await $.turn.start({ text: 'iş', turnId: 't1' })
@@ -831,10 +840,15 @@ test("the engine compacting first (its threshold at or under the %): the band ne
   await ui.press({ key: 'hide' })
   expect(await ui.find({ text: /Oto Claude %37/ })).toBeDefined()
   await ui.press({ key: 'show' })
-  // under the engine's threshold the band comes first again: it asks, as before
+  // one press down is a % of the person's own, under Claude's: the band comes first, and asks (the context is past it)
   await ui.press({ key: 'autoDown' })
   expect(await ui.find({ type: 'Button', key: 'askNow' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '%35' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'Claude %37' })).toBeUndefined()
+  // back up past Claude's: following it again
+  await ui.press({ key: 'autoUp' })
+  expect(await ui.find({ type: 'Text', text: 'Claude %37' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'askNow' })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -852,12 +866,12 @@ test("the engine's backup: 10 points past Claude's threshold with no compaction,
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  // the band's 75 stays; Claude's 37 comes first, the context (55) is past it: shown in the warning colour
+  // Claude's 37 comes first, the context (55) is past it: shown in the warning colour
   const label = await ui.find({ type: 'Text', text: 'Claude %37' })
   expect(label).toBeDefined()
   expect(label!.props.color).toBe('warning')
-  // the band's own % is only the backup now: its buttons are faded
-  expect((await ui.find({ type: 'Button', key: 'autoDown' }))!.props.dimColor).toBe(true)
+  // a lower % may still be chosen; a higher one would never come first
+  expect((await ui.find({ type: 'Button', key: 'autoDown' }))!.props.dimColor).toBe(false)
   expect((await ui.find({ type: 'Button', key: 'autoUp' }))!.props.dimColor).toBe(true)
   // idle refreshes never take over: only a turn's end, where the engine had its chance
   await w.clock.advance(30 * SEC)
@@ -965,10 +979,11 @@ test('a chosen "after my next compact" is lifted by the context dropping below t
   await ui.press({ key: 'askNext' })
   await w.clock.advance(2 * MIN)
   expect(w.toasts.some(t => /otomatik sıkıştırılıyor/.test(t))).toBe(false)
+  // (2 minutes idle: read every 10 s)
   percent = 10
-  await w.clock.advance(6 * SEC)
+  await w.clock.advance(11 * SEC)
   percent = 16
-  await w.clock.advance(6 * SEC)
+  await w.clock.advance(11 * SEC)
   expect(w.toasts.filter(t => /otomatik sıkıştırılıyor/.test(t))).toHaveLength(1)
   await ui.unmount()
 })
@@ -996,21 +1011,23 @@ test('stuck after a compaction that left the context past the %: a turn ending 5
   expect(w.toasts.filter(t => /^Sıkıştırmadan sonra bağlam hâlâ %16/.test(t))).toHaveLength(2)
 })
 
-test('asking, the band stops saying it runs auto compact in this chat (piksel-ofis may), and says it again once armed', async ($, on) => {
-  const w = world(on, ON_TRACK)
-  on('command.run', () => ({ deny: 'meşgul' }) as never)
+test('the band is the only one compacting: with no piksel-ofis and with its old records alike, it reads and writes none of them', async ($, on) => {
+  // what 0.10 and the office kept for this chat: a switched-off setting, newer than anything, and the office's beat
+  const old = { [`${SHARED_DIR}/sohbet-1.json`]: JSON.stringify({ isOn: false, at: 20, t: NOW + HOUR }), [`${SHARED_DIR}/piksel-ofis.sohbet-1.alive`]: String(NOW) }
+  const w = world(on, ON_TRACK, { files: { ...old } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await w.clock.advance(6 * SEC)
-  expect(w.files[ALIVE]).toBeDefined()
+  await w.clock.advance(20 * SEC)
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  for (let i = 0; i < 13; i++) await ui.press({ key: 'autoDown' })
+  // on, at its own default: the old record is not taken for a choice made here
+  expect(await ui.find({ type: 'Text', text: '%75' })).toBeDefined()
+  await ui.press({ key: 'autoDown' })
   await ui.unmount()
-  await w.clock.advance(30 * SEC)
-  // not renewed while it asks: older than piksel-ofis's 20 s
-  expect(NOW + 36 * SEC - Number(w.files[ALIVE])).toBeGreaterThanOrEqual(20 * SEC)
-  // the ask lapses at a minute and it compacts; left past the % after it, it still beats (a second one would repeat it)
-  await w.clock.advance(60 * SEC)
-  expect(NOW + 96 * SEC - Number(w.files[ALIVE])).toBeLessThan(20 * SEC)
+  // past the daily sweep too (30 to 60 s after the opening): it leaves its own mark, and what is not old
+  await w.clock.advance(70 * SEC)
+  for (const [path, text] of Object.entries(old)) expect(w.files[path]).toBe(text)
+  // the forecast and that mark are all the band leaves in the folder
+  expect(Object.keys(w.files).filter(p => p.includes('/claude-auto-compact/') && !(p in old)).map(p => p.split('/').pop()).sort()).toEqual(['.temizlik.json', 'kota-tahmin.json'])
+  expect(w.store.get('autoCompact:sohbet-1')).toMatchObject({ isOn: true, at: 70, kaynak: 'elle' })
 })
 
 test("after a compaction no second one before the next reply's % and 3 minutes, whatever a reading in between says", async ($, on) => {
@@ -1036,34 +1053,37 @@ test("after a compaction no second one before the next reply's % and 3 minutes, 
   expect(compactions).toBe(2)
 })
 
-test("with a compaction window smaller than the model's, the % with no reply is the total over the model's window", async ($, on) => {
+test("with a compaction window smaller than the model's, every % is a share of that one, as Claude's own bar reads", async ($, on) => {
   const w = world(on, ON_TRACK, {
     usageFn: e => {
       if (e?.breakdown === 'full') throw new Error('sayılamadı')
-      // 160k used, a 400k compaction window: its own 40% would read 2.5 times the 16% of the 1M window
+      // 160k used: 16% of the 1M window, 40% of the 400k one Claude compacts in
       return usageAt(undefined, { totalTokens: 160_000, rawMaxTokens: 400_000, maxTokens: 400_000, percentage: 40 })
     },
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await w.clock.advance(5 * SEC)
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ text: '%16 doldu' })).toBeDefined()
-  expect(await ui.find({ text: '%40 doldu' })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: '%40 doldu' })).toBeDefined()
+  expect(await ui.find({ text: '%16 doldu' })).toBeUndefined()
   await ui.unmount()
 })
 
-test("a smaller compaction window: the band also says the % Claude's own bar shows", async ($, on) => {
+test("a smaller compaction window: named with the model's own beside it, Claude's threshold on the same scale", async ($, on) => {
+  // the real case: 433k set in a 1M model, Claude compacting at 400k; the last reply's total is 317k
   world(on, ON_TRACK, {
-    usageFn: e => {
-      if (e?.breakdown === 'full') throw new Error('sayılamadı')
-      // 160k used: 16% of the 1M window, 40% of the 400k compaction window Claude's bar reads against
-      return usageAt(undefined, { totalTokens: 160_000, rawMaxTokens: 400_000, maxTokens: 400_000, percentage: 40 })
+    usageFn: () => {
+      const u = usageAt(undefined, { totalTokens: 317_000, rawMaxTokens: 433_000, maxTokens: 433_000, percentage: 73, autoCompactThreshold: 400_000, isAutoCompactEnabled: true })
+      return { ...u, context: { ...u.context, tokens: 317_000, percent: 32 } }
     },
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ text: '%16 doldu' })).toBeDefined()
-  expect(await ui.find({ text: /Claude'da %40/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '%73 doldu' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '433k · model 1M' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Claude %92' })).toBeDefined()
+  await ui.press({ key: 'collapse' })
+  expect(await ui.find({ type: 'Text', text: '433k' })).toBeDefined()
   await ui.unmount()
 })
 
@@ -1071,7 +1091,7 @@ test("the model's own window as the compaction window: no second figure", async 
   world(on, ON_TRACK)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ text: /Claude'da %/ })).toBeUndefined()
+  expect(await ui.find({ text: /model 1M/ })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -1299,165 +1319,114 @@ test('near-full terminal bar with pace tick stays within its cell budget', async
 
 // --- the one pass raising old auto compact defaults (esik.ts) ---
 
-const SHARED_DIR = `${CONFIG}/plugins/data/claude-auto-compact`
-const sharedOf = (w: World, chat: string) => JSON.parse(w.files[`${SHARED_DIR}/${chat}.json`]!) as { isOn: boolean; at: number; t: number }
 
-test('old defaults (40 and 80) move to 75 once; manual values (60, 70, 85, 90) are preserved', async ($, on) => {
-  const w = world(on, ON_TRACK, {
-    files: {
-      // old defaults without a press timestamp (t 0): both 40 and 80 move to 75, on or off alike
-      [`${SHARED_DIR}/sohbet-1.json`]: JSON.stringify({ isOn: true, at: 40, t: 0 }),
-      [`${SHARED_DIR}/eski-80.json`]: JSON.stringify({ isOn: true, at: 80, t: 0 }),
-      [`${SHARED_DIR}/kapali-1.json`]: JSON.stringify({ isOn: false, at: 40, t: 0 }),
-      [`${SHARED_DIR}/kapali-80.json`]: JSON.stringify({ isOn: false, at: 80, t: 0 }),
-      // t 0 at a % the band never opened a chat with: mirrored from a pressed store % -> stays by hand
-      [`${SHARED_DIR}/yansima-1.json`]: JSON.stringify({ isOn: true, at: 65, t: 0 }),
-      [`${SHARED_DIR}/yansima-2.json`]: JSON.stringify({ isOn: false, at: 60, t: 0 }),
-      // kept in the store before `kaynak` was written: only a press wrote it, so it stays
-      [`${SHARED_DIR}/eski-1.json`]: JSON.stringify({ isOn: true, at: 80, t: 0 }),
-      [`${SHARED_DIR}/eski-2.json`]: JSON.stringify({ isOn: true, at: 70, t: 0 }),
-      [`${SHARED_DIR}/eski-3.json`]: JSON.stringify({ isOn: true, at: 40, t: 0 }),
-      // above default (85, 90) even with t 0: treated as set by hand and preserved
-      [`${SHARED_DIR}/ust-1.json`]: JSON.stringify({ isOn: true, at: 85, t: 0 }),
-      [`${SHARED_DIR}/ust-90.json`]: JSON.stringify({ isOn: true, at: 90, t: 0 }),
-      // set by hand (here or in piksel-ofis): never touched, even at 40 or 80
-      [`${SHARED_DIR}/elle-1.json`]: JSON.stringify({ isOn: true, at: 60, t: NOW - HOUR }),
-      [`${SHARED_DIR}/elle-80.json`]: JSON.stringify({ isOn: true, at: 80, t: NOW - HOUR }),
-      [`${SHARED_DIR}/piksel-ofis.alive`]: String(NOW),
-    },
-    entries: {
-      'autoCompact:eski-1': { isOn: true, at: 80 },
-      'autoCompact:eski-2': { isOn: true, at: 70 },
-      'autoCompact:eski-3': { isOn: true, at: 40 },
-      'autoCompact:elle-1': { isOn: true, at: 60 },
-      // kept with who set it: default moves from 40 and 80 -> 75, manual 60 and 90 stay untouched
-      'autoCompact:depo-40': { isOn: true, at: 40, kaynak: 'varsayılan' },
-      'autoCompact:depo-80': { isOn: true, at: 80, kaynak: 'varsayılan' },
-      'autoCompact:depo-60': { isOn: true, at: 60, kaynak: 'elle' },
-      'autoCompact:depo-90': { isOn: true, at: 90, kaynak: 'elle' },
-      // a store record alone, from before `kaynak`: a press, left alone
-      'autoCompact:yalniz-1': { isOn: true, at: 50 },
-    },
-  })
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-
-  expect(sharedOf(w, 'sohbet-1')).toEqual({ isOn: true, at: 75, t: 0 })
-  expect(sharedOf(w, 'eski-80')).toEqual({ isOn: true, at: 75, t: 0 })
-  expect(sharedOf(w, 'kapali-1')).toEqual({ isOn: false, at: 75, t: 0 })
-  expect(sharedOf(w, 'kapali-80')).toEqual({ isOn: false, at: 75, t: 0 })
-  expect(sharedOf(w, 'yansima-1')).toEqual({ isOn: true, at: 65, t: 0 })
-  expect(sharedOf(w, 'yansima-2')).toEqual({ isOn: false, at: 60, t: 0 })
-  expect(sharedOf(w, 'eski-1')).toEqual({ isOn: true, at: 80, t: 0 })
-  expect(sharedOf(w, 'eski-2')).toEqual({ isOn: true, at: 70, t: 0 })
-  expect(sharedOf(w, 'eski-3')).toEqual({ isOn: true, at: 40, t: 0 })
-  expect(sharedOf(w, 'ust-1')).toEqual({ isOn: true, at: 85, t: 0 })
-  expect(sharedOf(w, 'ust-90')).toEqual({ isOn: true, at: 90, t: 0 })
-  expect(sharedOf(w, 'elle-1')).toEqual({ isOn: true, at: 60, t: NOW - HOUR })
-  expect(sharedOf(w, 'elle-80')).toEqual({ isOn: true, at: 80, t: NOW - HOUR })
-  expect(w.files[`${SHARED_DIR}/piksel-ofis.alive`]).toBe(String(NOW))
-  expect(w.store.get('autoCompact:eski-1')).toEqual({ isOn: true, at: 80 })
-  expect(w.store.get('autoCompact:eski-2')).toEqual({ isOn: true, at: 70 })
-  expect(w.store.get('autoCompact:eski-3')).toEqual({ isOn: true, at: 40 })
-  expect(w.store.get('autoCompact:elle-1')).toEqual({ isOn: true, at: 60 })
-  expect(w.store.get('autoCompact:depo-40')).toEqual({ isOn: true, at: 75, kaynak: 'varsayılan' })
-  expect(w.store.get('autoCompact:depo-80')).toEqual({ isOn: true, at: 75, kaynak: 'varsayılan' })
-  expect(w.store.get('autoCompact:depo-60')).toEqual({ isOn: true, at: 60, kaynak: 'elle' })
-  expect(w.store.get('autoCompact:depo-90')).toEqual({ isOn: true, at: 90, kaynak: 'elle' })
-  expect(w.store.get('autoCompact:yalniz-1')).toEqual({ isOn: true, at: 50 })
-  expect(w.store.has('autoCompact:yansima-1')).toBe(false)
-  expect(w.store.get('esikGecisi')).toBe(2)
-
-  // this chat opens at the new %; a press then marks it as set by hand, in both places
-  const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ type: 'Text', text: '%75' })).toBeDefined()
-  await ui.press({ key: 'autoUp' })
-  expect(await ui.find({ type: 'Text', text: '%80' })).toBeDefined()
-  await ui.unmount()
-  expect(w.store.get('autoCompact:sohbet-1')).toEqual({ isOn: true, at: 80, kaynak: 'elle' })
-  expect(sharedOf(w, 'sohbet-1').t).toBeGreaterThan(0)
-})
-
-test('upgrading from v80 (esikGecisi: 1) migrates unpressed 40 and 80 to 75 while preserving manual 60 and 90', async ($, on) => {
-  const w = world(on, ON_TRACK, {
-    files: {
-      [`${SHARED_DIR}/eski-80.json`]: JSON.stringify({ isOn: true, at: 80, t: 0 }),
-      [`${SHARED_DIR}/eski-40.json`]: JSON.stringify({ isOn: true, at: 40, t: 0 }),
-      [`${SHARED_DIR}/elle-60.json`]: JSON.stringify({ isOn: true, at: 60, t: 0 }),
-      [`${SHARED_DIR}/elle-90.json`]: JSON.stringify({ isOn: true, at: 90, t: 0 }),
-    },
-    entries: {
-      esikGecisi: 1,
-      'autoCompact:eski-80': { isOn: true, at: 80, kaynak: 'varsayılan' },
-      'autoCompact:elle-60': { isOn: true, at: 60, kaynak: 'elle' },
-      'autoCompact:elle-90': { isOn: true, at: 90, kaynak: 'elle' },
-    },
-  })
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(sharedOf(w, 'eski-80')).toEqual({ isOn: true, at: 75, t: 0 })
-  expect(sharedOf(w, 'eski-40')).toEqual({ isOn: true, at: 75, t: 0 })
-  expect(sharedOf(w, 'elle-60')).toEqual({ isOn: true, at: 60, t: 0 })
-  expect(sharedOf(w, 'elle-90')).toEqual({ isOn: true, at: 90, t: 0 })
-  expect(w.store.get('autoCompact:eski-80')).toEqual({ isOn: true, at: 75, kaynak: 'varsayılan' })
-  expect(w.store.get('autoCompact:elle-60')).toEqual({ isOn: true, at: 60, kaynak: 'elle' })
-  expect(w.store.get('autoCompact:elle-90')).toEqual({ isOn: true, at: 90, kaynak: 'elle' })
-  expect(w.store.get('esikGecisi')).toBe(2)
-})
-
-test('a chat whose % an older band kept (store without kaynak, shared t 0) opens at that % after the pass', async ($, on) => {
-  const w = world(on, ON_TRACK, {
-    files: { [`${SHARED_DIR}/sohbet-1.json`]: JSON.stringify({ isOn: true, at: 65, t: 0 }) },
-    entries: { 'autoCompact:sohbet-1': { isOn: true, at: 65 } },
-  })
+// 0.11: a % nobody chose is not kept as a % any more. The band follows Claude's threshold (or stands at 75 where Claude
+// names none), so an old default needs no pass moving it; a % a person chose is kept, on the scale it is shown in.
+const openAt = async ($: Engine, on: On, record: unknown, breakdown: Record<string, unknown> = {}, percent = 10) => {
+  const w = world(on, ON_TRACK, { entries: { esikGecisi: 2, ...(record ? { 'autoCompact:sohbet-1': record } : {}) }, usageFn: () => usageAt(percent, breakdown) })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ type: 'Text', text: '%65' })).toBeDefined()
+  const at = (await ui.findAll({ type: 'Text', text: /^(Claude )?%\d+$/ })).map(x => x.text)
   await ui.unmount()
-  expect(w.store.get('autoCompact:sohbet-1')).toEqual({ isOn: true, at: 65 })
-  expect(sharedOf(w, 'sohbet-1')).toEqual({ isOn: true, at: 65, t: 0 })
-  expect(w.store.get('esikGecisi')).toBe(2)
+  return { w, at }
+}
+const TALK = [{ role: 'user', text: 'iş', toolUses: [] }]
+const CLAUDE_AT_92 = { rawMaxTokens: 433_000, autoCompactThreshold: 400_000, isAutoCompactEnabled: true }
+
+for (const at of [40, 80, 75]) {
+  test(`a kept default (${at}) is no choice: 75 where Claude names no threshold`, async ($, on) => {
+    const seen = await openAt($, on, { isOn: true, at, kaynak: 'varsayılan' })
+    expect(seen.at).toEqual(['%75'])
+    // read as it is: nothing is rewritten for it
+    expect(seen.w.store.get('autoCompact:sohbet-1')).toEqual({ isOn: true, at, kaynak: 'varsayılan' })
+  })
+}
+
+test('a kept default follows Claude where Claude names its threshold', async ($, on) => {
+  expect((await openAt($, on, { isOn: true, at: 75, kaynak: 'varsayılan' }, CLAUDE_AT_92)).at).toEqual(['Claude %92'])
 })
 
-test('the pass runs once: a default left at an old value after the current pass stays', async ($, on) => {
-  const w = world(on, ON_TRACK, {
-    files: { [`${SHARED_DIR}/sohbet-1.json`]: JSON.stringify({ isOn: true, at: 40, t: 0 }) },
-    entries: { esikGecisi: 2 },
+for (const [name, record] of [
+  ['set by hand', { isOn: true, at: 60, kaynak: 'elle' }],
+  ['kept before who set it was (only a press wrote it)', { isOn: true, at: 60 }],
+] as const) {
+  test(`a % ${name} is kept`, async ($, on) => {
+    expect((await openAt($, on, record)).at).toEqual(['%60'])
+  })
+}
+
+test("a % set by hand before 0.11 was a share of the model's window: the same tokens on the new scale, once", async ($, on) => {
+  // 30% of 1M is 300k: 69% of the 433k Claude compacts in
+  const { w, at } = await openAt($, on, { isOn: true, at: 30, kaynak: 'elle' }, CLAUDE_AT_92)
+  expect(at).toEqual(['%69'])
+  expect(w.store.get('autoCompact:sohbet-1')).toMatchObject({ isOn: true, at: 69, kaynak: 'elle', olcek: 2 })
+})
+
+test("a % set by hand that comes out past Claude's own threshold follows Claude", async ($, on) => {
+  // 60% of 1M is 600k: never reached in a 433k window
+  const { w, at } = await openAt($, on, { isOn: true, at: 60, kaynak: 'elle' }, CLAUDE_AT_92)
+  expect(at).toEqual(['Claude %92'])
+  expect(w.store.get('autoCompact:sohbet-1')).toMatchObject({ isOn: true, kaynak: 'varsayılan', olcek: 2 })
+})
+
+test('a % kept on the new scale is taken as it is', async ($, on) => {
+  expect((await openAt($, on, { isOn: true, at: 60, kaynak: 'elle', olcek: 2 }, CLAUDE_AT_92)).at).toEqual(['%60'])
+})
+
+test('a new chat with nothing kept is on, follows Claude, and writes nothing', async ($, on) => {
+  const { w, at } = await openAt($, on, undefined, CLAUDE_AT_92)
+  expect(at).toEqual(['Claude %92'])
+  expect(w.store.has('autoCompact:sohbet-1')).toBe(false)
+})
+
+test('switched off, the band starts nothing, and still says where Claude compacts', async ($, on) => {
+  let compactions = 0
+  on('session.compact', () => {
+    compactions += 1
+    return summary()
+  })
+  const { w, at } = await openAt($, on, { isOn: false, at: 75, kaynak: 'varsayılan', olcek: 2 }, CLAUDE_AT_92, 60)
+  expect(at).toEqual(['Claude %92'])
+  await $.turn.start({ text: 'iş', turnId: 't1' })
+  await $.turn.complete(turnEnd('t1'))
+  await w.clock.advance(30 * SEC)
+  expect(compactions).toBe(0)
+})
+
+test("Claude's own compaction: shown while it runs, noted after it, and the band adds none of its own", async ($, on) => {
+  let compactions = 0
+  let percent = 40
+  const w = world(on, ON_TRACK, { usageFn: () => usageAt(percent, CLAUDE_AT_92) })
+  let during: boolean | undefined
+  const ui: { find: (q: unknown) => Promise<unknown> }[] = []
+  on('session.compact', async () => {
+    compactions += 1
+    during = (await ui[0]!.find({ type: 'Button', key: 'compact' }) as { props: { label: string } }).props.label === 'Sıkıştırılıyor…'
+    percent = 6
+    return { ...(summary() as object), tokensBefore: 400_000, tokensAfter: 62_000 } as never
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(sharedOf(w, 'sohbet-1')).toEqual({ isOn: true, at: 40, t: 0 })
+  const band = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+  ui.push(band as never)
+  await $.session.compact({ trigger: 'auto', messages: TALK } as never)
+  expect(during).toBe(true)
+  expect(await band.find({ type: 'Button', key: 'compact' })).toMatchObject({ props: { label: 'Sıkıştır' } })
+  expect(await band.find({ type: 'Text', text: /^Son sıkıştırma .+ \(.+\) · 400k → 62k$/ })).toBeDefined()
+  await w.clock.advance(60 * SEC)
+  expect(compactions).toBe(1)
+  await band.unmount()
+})
+
+test("a subagent's compaction is only counted; a precomputed summary is not one", async ($, on) => {
+  world(on, ON_TRACK, { usageFn: () => usageAt(20, CLAUDE_AT_92) })
+  on('session.compact', () => summary())
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.session.compact({ trigger: 'auto', agentId: 'a1', messages: TALK } as never)
+  await $.session.compact({ trigger: 'precompute', messages: TALK } as never)
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ type: 'Text', text: '%40' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'compact' })).toMatchObject({ props: { label: 'Sıkıştır' } })
+  expect(await ui.find({ type: 'Text', text: 'alt ajanlarda 1 sıkıştırma' })).toBeDefined()
   await ui.unmount()
-})
-
-test('a new chat with nothing kept opens at 75, written as the default', async ($, on) => {
-  const w = world(on, ON_TRACK)
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(sharedOf(w, 'sohbet-1')).toEqual({ isOn: true, at: 75, t: 0 })
-  expect(w.store.get('esikGecisi')).toBe(2)
-})
-
-test('with the store broken, the pass reads and moves the fallback files (40 and 80 to 75)', async ($, on) => {
-  const depo = `${CONFIG}/plugins/data/kota-bandi/depo`
-  const w = world(on, ON_TRACK, {
-    store: 'broken',
-    files: {
-      [`${SHARED_DIR}/eski-2.json`]: JSON.stringify({ isOn: true, at: 40, t: 0 }),
-      [`${SHARED_DIR}/eski-80.json`]: JSON.stringify({ isOn: true, at: 80, t: 0 }),
-      [`${depo}/autoCompact%3Avarsayilan-2.json`]: JSON.stringify({ v: { isOn: true, at: 40, kaynak: 'varsayılan' } }),
-      [`${depo}/autoCompact%3Avarsayilan-80.json`]: JSON.stringify({ v: { isOn: true, at: 80, kaynak: 'varsayılan' } }),
-      [`${depo}/autoCompact%3Aelle-2.json`]: JSON.stringify({ v: { isOn: true, at: 60, kaynak: 'elle' } }),
-      // from before `kaynak`: a press, never moved
-      [`${depo}/autoCompact%3Ayalniz-2.json`]: JSON.stringify({ v: { isOn: true, at: 40 } }),
-    },
-  })
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(sharedOf(w, 'eski-2')).toEqual({ isOn: true, at: 75, t: 0 })
-  expect(sharedOf(w, 'eski-80')).toEqual({ isOn: true, at: 75, t: 0 })
-  expect(JSON.parse(w.files[`${depo}/autoCompact%3Avarsayilan-2.json`]!)).toEqual({ v: { isOn: true, at: 75, kaynak: 'varsayılan' } })
-  expect(JSON.parse(w.files[`${depo}/autoCompact%3Avarsayilan-80.json`]!)).toEqual({ v: { isOn: true, at: 75, kaynak: 'varsayılan' } })
-  expect(JSON.parse(w.files[`${depo}/autoCompact%3Aelle-2.json`]!)).toEqual({ v: { isOn: true, at: 60, kaynak: 'elle' } })
-  expect(JSON.parse(w.files[`${depo}/autoCompact%3Ayalniz-2.json`]!)).toEqual({ v: { isOn: true, at: 40 } })
-  expect(JSON.parse(w.files[`${depo}/esikGecisi.json`]!)).toEqual({ v: 2 })
 })
 
 // --- Cetvel's EWMA forecast preferred over the band's own pace ---
@@ -1477,9 +1446,6 @@ function serviceWith(snap: unknown, isUp: () => boolean = () => true) {
   }
 }
 // the reset is 3h 24m off at the first look, a minute less later on
-const OWN_5H = new RegExp(`^Dönem sonu ~%\\d+ dolu${NB}\\(tahmini\\) · sıfırlama \\d\\d:\\d\\d \\(3${NB}sa${NB}2\\d${NB}dk\\)$`)
-const EWMA_5H = new RegExp(`^Bitiş ~\\d\\d:\\d\\d · sıfırlama \\d\\d:\\d\\d \\(3${NB}sa${NB}24${NB}dk\\)$`)
-const OWN_WEEK = new RegExp(`^Dönem sonu ~%81 dolu · sıfırlama .+ \\(3${NB}g${NB}7${NB}sa\\)$`)
 const EWMA_BINDING = /^Bu hızla 5 saatlik limit ~\d\d:\d\d civarı dolar/
 
 test("with Cetvel's EWMA forecast the band takes its pace, and its own again when Cetvel stops", async ($, on) => {
@@ -1548,7 +1514,6 @@ function withWeekly(tahmin: Record<string, unknown>) {
   pool.pencereler.hafta = { uzunluk_dk: 10080, kullanilan: 0.46, kalan: 0.54, sifirlama: iso(3 * 24 * HOUR + 7 * HOUR) }
   return snap
 }
-const EWMA_WEEK = new RegExp(`^Bitiş ~.+ · sıfırlama .+ \\(3${NB}g${NB}[67]${NB}sa\\)$`)
 const WEEK_EARLY = 'Erken bitiş uyarısı: bu hızla haftalık limit '
 
 for (const [name, tahmin] of [
@@ -2089,7 +2054,7 @@ test('userConfig dil="en" renders the entire band in English across all three vi
     const ui = await $.ui.mount({ plugin: 'kota-bandi', surface, component: 'AbovePrompt', props: { ...PROPS, bodyColumns: 110 } })
     expect(await ui.find({ type: 'Text', text: 'Auto-compact' })).toBeDefined()
     expect(await ui.find({ type: 'Button', key: 'compact' })).toMatchObject({ props: { label: 'Compact' } })
-    expect(await ui.find({ type: 'Button', key: 'collapse' })).toMatchObject({ props: { label: '▾ Compact' } })
+    expect(await ui.find({ type: 'Button', key: 'collapse' })).toMatchObject({ props: { label: '▾ Short' } })
     expect(await ui.find({ type: 'Button', key: 'hide' })).toMatchObject({ props: { label: '─ Strip' } })
     expect(await ui.find({ type: 'Text', text: '70% used' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: '16% used' })).toBeDefined()
@@ -2317,7 +2282,7 @@ test('gateway spend_limit alone does not fabricate idle 5-hour or weekly Claude 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ type: 'Text', text: 'Kullanım limitleri ilk yanıttan sonra görünür.' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Kullanım limitleri henüz gelmedi; gelince burada görünür.' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /^Haftalık$/ })).toBeUndefined()
   await ui.unmount()
 })
@@ -2387,6 +2352,16 @@ const MAX_BODY = JSON.stringify({
     { kind: 'weekly_all', group: 'weekly', percent: 46, resets_at: iso(3 * DAY_MS), severity: 'normal', is_active: true },
   ],
 })
+// the longest rows a plan can bring: a 5 hour window running out, a full week, a model counter of its own
+const WIDE_BODY = JSON.stringify({
+  five_hour: { utilization: 70, resets_at: iso(4 * HOUR + 59 * MIN) },
+  seven_day: { utilization: 100, resets_at: iso(6 * DAY_MS + 23 * HOUR) },
+  limits: [
+    { kind: 'session', group: 'session', percent: 70, resets_at: iso(4 * HOUR + 59 * MIN), severity: 'warning', is_active: true },
+    { kind: 'weekly_all', group: 'weekly', percent: 100, resets_at: iso(6 * DAY_MS + 23 * HOUR), severity: 'critical', is_active: true },
+    { kind: 'weekly_scoped', group: 'weekly', percent: 85, resets_at: iso(3 * DAY_MS), scope: { model: { display_name: 'Fable' } }, severity: 'warning', is_active: true },
+  ],
+})
 const planWorld = (on: On, bodyOf: () => string, extra: Options = {}) =>
   world(on, [], { auth: BEARER, planFetch: url => (url.includes('/oauth/usage') ? { status: 200, text: bodyOf() } : { status: 404 }), ...extra })
 const planAsks = (w: World) => w.fetches.filter(f => f.url.includes('/oauth/usage')).length
@@ -2419,11 +2394,14 @@ test('sync: a command name another copy holds does not stop the loop (no timers 
 })
 
 test('sync: before the first reading the band says it is reading, never nothing', async ($, on) => {
-  world(on, [], { failUsage: () => true })
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  // (a read that failed is no longer "reading": it says the context is not read yet, sohbet.test.tsx)
+  const w = world(on, [], { usageHang: () => true })
+  const opening = $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
   expect(await ui.find({ type: 'Text', text: 'Kota okunuyor…' })).toBeDefined()
   await ui.unmount()
+  for (let i = 0; i < 6; i++) await w.clock.advance(SEC)
+  await opening
 })
 
 test('sync: a read that never answers is left behind, the band goes on from the next look (no frozen values)', async ($, on) => {
@@ -2522,16 +2500,20 @@ test('display: the used share, "%91 doldu" / "91% used", the bar filled to it, o
   await $.command.run({ command: 'kota', args: 'dil en' } as never)
   const en = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
   expect(await en.find({ type: 'Text', text: '91% used' })).toBeDefined()
-  expect(await en.find({ text: /left|kalan/ })).toBeUndefined()
+  // what is left is said once, in words, under the bar; the bar and its % stay the used share
+  expect(await en.find({ type: 'Text', text: '9% left' })).toBeDefined()
+  expect(await en.find({ type: 'Text', text: /9[01]% left|kalan/ })).toBeUndefined()
   await en.unmount()
 })
 
-test('display: forecast texts count the used share too ("Dönem sonu ~%81 dolu"), no "kalan" on Claude rows', async ($, on) => {
+test('display: forecast texts count the used share too ("Dönem sonu ~%81 dolu"), and each row says what is left beside it', async ($, on) => {
   world(on, ON_TRACK)
   await $.session.measure(MEASURE)
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
   expect(await ui.find({ type: 'Text', text: /^Dönem sonu ~%81 dolu/ })).toBeDefined()
-  expect(await ui.find({ text: /kalan|kaldı/ })).toBeUndefined()
+  // one answer each: %8 used leaves %92, %46 leaves %54; never the word that once stood on the bar itself
+  expect((await ui.findAll({ type: 'Text', text: /kaldı$/ })).map(x => x.text)).toEqual(['%92 kaldı', '%54 kaldı'])
+  expect(await ui.find({ text: /kalan/ })).toBeUndefined()
   await ui.unmount()
   expect(shortHeadline([forecast({ kind: 'five_hour', percentUsed: 80, resetsAt: iso(HOUR) }, NOW)!], NOW)!.text).toMatch(/%80 doldu/)
 })
@@ -2767,7 +2749,7 @@ test('one band: the same mod from two marketplaces draws once (winner by name, e
   const copies = enabledCopies({ enabledPlugins: both })
   expect(selfIdOf('C:\\ev\\.claude\\yerel-modlar\\kota-bandi', copies)).toBe('kota-bandi@yerel-modlar')
   expect(selfIdOf('C:/ev/.claude/plugins/cache/claude-usage-band/kota-bandi/0.10.0', copies)).toBe('kota-bandi@claude-usage-band')
-  expect(selfIdOf('C:/kod/claude-modlar/kota-bandi', copies)).toBeUndefined()
+  expect(selfIdOf('D:/modlar/kota-bandi', copies)).toBeUndefined()
 
   // here this copy's folder names neither: the claim file settles it. Another copy's fresh claim wins
   // (two marketplaces no real folder is named after: the test holds wherever the mod's folder lies, yerel-modlar too)
@@ -2862,6 +2844,140 @@ test('layout: a model counter row fits at every width in every mode, in both lan
   }
 })
 
+
+// What a drawn tree needs across, in cells: fixed boxes hold their content, a row that does not wrap holds all of its
+// children and gaps, text that wraps needs its longest word, text that would be cut needs all of itself.
+type Node = { type?: string; props?: Record<string, unknown>; children?: unknown[]; text?: string } | string | number | null | undefined
+function needOf(node: Node, glyph: number, clipped: string[]): number {
+  if (node === null || node === undefined || typeof node === 'string' || typeof node === 'number') return String(node ?? '').length * glyph
+  const p = node.props ?? {}
+  const num = (v: unknown) => (typeof v === 'number' ? v : 0)
+  const text = node.text ?? ''
+  if (p.display === 'none' || p.position === 'absolute') return 0
+  if (node.type === 'Text') return String(p.wrap ?? 'wrap') === 'wrap' ? Math.max(0, ...text.split(' ').map(x => x.length)) * glyph : text.length * glyph
+  if (node.type === 'Svg') return 0
+  const kids = (node.children ?? []).filter(k => !(k && typeof k === 'object' && ((k as { props?: Record<string, unknown> }).props?.display === 'none' || (k as { props?: Record<string, unknown> }).props?.position === 'absolute')))
+  if (node.type === 'Button') return (kids.length > 0 ? text.length : String(p.label ?? '').length) * glyph + (glyph < 1 ? (p.plain ? 2 : 3) : p.plain ? 0 : 4)
+  const needs = kids.map(k => needOf(k as Node, glyph, clipped))
+  const isRow = p.flexDirection !== 'column'
+  const inner =
+    (!isRow || p.flexWrap === 'wrap' ? Math.max(0, ...needs) : needs.reduce((sum, n) => sum + n, 0) + num(p.columnGap) * Math.max(0, needs.length - 1)) + num(p.paddingRight) + num(p.paddingLeft)
+  if (typeof p.width === 'number') {
+    if (inner > p.width + 0.5) clipped.push(`${text} (${inner.toFixed(1)} > ${p.width})`)
+    return p.width + num(p.marginLeft) + num(p.marginRight)
+  }
+  return inner + num(p.marginLeft) + num(p.marginRight)
+}
+
+// 320, 480, 800 and 1400 px are about 40, 60, 100 and 175 cells of the app; 34 is narrower than any panel
+test('layout: nothing runs over or is cut at 320, 480, 800 and 1400 px, in every view, language and surface', { timeoutMs: 120_000 }, async ($, on) => {
+  const w = world(on, [], {
+    auth: BEARER,
+    planFetch: url => (url.includes('/oauth/usage') ? { status: 200, text: WIDE_BODY } : { status: 404 }),
+    files: { [LINK]: JSON.stringify({ port: 43117, jeton: TOKEN }) },
+    cetvel: serviceWith(SNAPSHOT),
+    // a six-figure total in a window smaller than the model's, past the middle of it
+    usageFn: () => {
+      const u = usageAt(undefined, CLAUDE_AT_92)
+      return { ...u, rateLimits: [], context: { ...u.context, tokens: 317_400, percent: 32 } }
+    },
+  })
+  on('session.compact', () => ({ ...(summary() as object), tokensBefore: 400_000, tokensAfter: 62_000 }) as never)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.session.compact({ trigger: 'auto', messages: TALK } as never)
+  await $.session.compact({ trigger: 'auto', agentId: 'a1', messages: TALK } as never)
+  await w.clock.advance(11 * SEC)
+  const wrong: string[] = []
+  for (const lang of ['tr', 'en']) {
+    await $.command.run({ command: 'kota', args: `dil ${lang}` } as never)
+    for (const mode of ['ayrıntılı', 'kısa', 'şerit']) {
+      await $.command.run({ command: 'kota', args: mode } as never)
+      for (const surface of ['desktop', 'terminal'] as const) {
+        for (const bodyColumns of [34, 40, 60, 84, 100, 175]) {
+          const ui = await $.ui.mount({ plugin: 'kota-bandi', surface, component: 'AbovePrompt', props: { ...PROPS, bodyColumns, maxRows: 60 } })
+          const clipped: string[] = []
+          const need = needOf((await ui.drawn()) as Node, surface === 'terminal' ? 1 : 0.8, clipped)
+          if (need > bodyColumns + 0.5) wrong.push(`${lang} ${mode} ${surface} ${bodyColumns}: ${need.toFixed(1)}`)
+          for (const c of clipped) wrong.push(`${lang} ${mode} ${surface} ${bodyColumns}: ${c}`)
+          await ui.unmount()
+        }
+      }
+    }
+  }
+  expect(wrong).toEqual([])
+})
+
+// each view answers the three questions of the window that binds first, wherever it has the room
+test('the three answers: what is left, when it resets, whether the pace lasts, in every view', async ($, on) => {
+  world(on, [{ kind: 'seven_day', percentUsed: 46, resetsAt: iso(3 * DAY_MS + 7 * HOUR) }], {})
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const texts = async () => {
+    const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: { ...PROPS, bodyColumns: 130 } })
+    const all = (await ui.findAll({ type: 'Text' })).map(x => x.text).join('|')
+    await ui.unmount()
+    return all
+  }
+  const answers: Record<string, RegExp[]> = {
+    'ayrıntılı': [/%54 kaldı/, /sıfırlama .+3.g.7.sa/, /rahatça yeter/],
+    'kısa': [/%54 kaldı/, /3g 7sa/, /rahatça yeter/],
+    'şerit': [/%54 kaldı/, /3g 7sa sonra sıfırlanır/, /bu hızla yeter/],
+  }
+  for (const [mode, wanted] of Object.entries(answers)) {
+    await $.command.run({ command: 'kota', args: mode } as never)
+    const seen = await texts()
+    for (const re of wanted) expect(seen, mode).toMatch(re)
+  }
+})
+
+test('the answers share one layout: a window whose pace needs a second row takes the others with it', async ($, on) => {
+  world(on, ON_TRACK)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  // at 60 the weekly one alone would fit on a row, the 5 hour one ("tahmini") would not
+  for (const [bodyColumns, isJoined] of [[60, false], [175, true]] as const) {
+    const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: { ...PROPS, bodyColumns } })
+    const rows = (await ui.findAll({ type: 'Box', text: /^%\d+ kaldı·sıfırlama / })).map(x => x.text)
+    // what each row holds: the pace joined after a dot, or not on it at all
+    expect(rows.filter(x => /\)·Dönem sonu ~%\d+ dolu/.test(x)).length > 0).toBe(isJoined)
+    expect(await ui.find({ text: OWN_WEEK })).toBeDefined()
+    await ui.unmount()
+  }
+})
+
+test('the alert sign stands only by a real alert: a run-out far off in a little used window has none', async ($, on) => {
+  world(on, [
+    { kind: 'five_hour', percentUsed: 70, resetsAt: iso(4 * HOUR + 59 * MIN) },
+    { kind: 'seven_day', percentUsed: 38, resetsAt: iso(5 * DAY_MS) },
+  ])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+  // both run out at this pace; one sign, in the colour of the window it is about, beside the time
+  const signs = await ui.findAll({ type: 'Text', text: '▲' })
+  expect(signs.map(x => x.props.color)).toEqual(['warning'])
+  expect((await ui.findAll({ type: 'Text', text: /^Bitiş ~/ })).map(x => x.props.color)).toEqual(['warning', 'inactive'])
+  await ui.unmount()
+})
+
+test('a narrow strip drops the threshold before an answer, and keeps the one that presses', async ($, on) => {
+  const strip = async (bodyColumns: number) => {
+    const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: { ...PROPS, bodyColumns } })
+    const text = (await ui.find({ key: 'stripRow' }))!.text
+    await ui.unmount()
+    return text
+  }
+  let used = 46
+  world(on, [], { usageFn: () => ({ ...usageAt(20), rateLimits: [{ kind: 'seven_day', percentUsed: used, resetsAt: iso(3 * DAY_MS + 7 * HOUR) }] }) })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'kota', args: 'şerit' } as never)
+  expect(await strip(130)).toMatch(/%54 kaldı · 3g 7sa sonra sıfırlanır · bu hızla yeter · Bağlam %20 doldu.*Oto %75/)
+  const middle = await strip(60)
+  expect(middle).toMatch(/%54 kaldı · 3g 7sa sonra sıfırlanır · Bağlam %20/)
+  expect(middle).not.toMatch(/Oto/)
+  expect(await strip(40)).toMatch(/Hf %46 doldu.*3g 7sa/)
+  // running out: the time it ends is the answer kept
+  used = 90
+  await $.session.measure(MEASURE)
+  expect(await strip(60)).toMatch(/bu hızla ~.+ biter · Bağlam/)
+})
 
 // =====================================================================================
 // 0.10.1: the band's view (userConfig `gorunum`)
@@ -3012,7 +3128,7 @@ test('0.10.2: an idle chat reads less and less often, a sign of life puts the pa
   expect(back).toBeGreaterThanOrEqual(Math.floor(active / 2))
 })
 
-test('0.10.2: a little after the opening the shared folder is rotated once (through node), the chat\'s own file and the mark stay, and the store forgets chats nobody holds a file for', async ($, on) => {
+test('0.10.2: a little after the opening the shared folder is rotated once (through node), the chat\'s own file and the mark stay, and the store forgets the chats set longest ago', async ($, on) => {
   const files: Record<string, string> = {}
   const times: Record<string, number> = {}
   for (let i = 0; i < 150; i++) {
@@ -3032,7 +3148,7 @@ test('0.10.2: a little after the opening the shared folder is rotated once (thro
   times[`${SHARED_DIR}/sohbet-1.json`] = NOW - 100 * 24 * HOUR
   const entries: Record<string, unknown> = { esikGecisi: 2 }
   for (let i = 0; i < 300; i++) entries[`autoCompact:chat-${i}`] = { isOn: true, at: 75, kaynak: 'varsayılan' }
-  for (let i = 0; i < 50; i++) entries[`autoCompact:canli${i}`] = { isOn: true, at: 75, kaynak: 'varsayılan' }
+  for (let i = 0; i < 50; i++) entries[`autoCompact:canli${i}`] = { isOn: false, at: 75, kaynak: 'varsayılan', olcek: 2, t: NOW - i * HOUR }
   entries['autoCompact:sohbet-1'] = { isOn: true, at: 75, kaynak: 'varsayılan' }
   const w = world(on, ON_TRACK, { files, times, entries })
   const removed: string[] = []
@@ -3049,15 +3165,14 @@ test('0.10.2: a little after the opening the shared folder is rotated once (thro
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   expect(spawns).toBe(0)
   await w.clock.advance(100_000)
-  // the beats beyond the newest 60 (150, and this chat's own is one more), then the settings (the 60 month-old ones, never this chat's own)
-  expect(removed.filter(p => p.endsWith('.alive')).length).toBe(91)
-  // (60 kept, and this band's own beat written again after the sweep)
-  expect(Object.keys(w.files).filter(p => p.endsWith('.alive')).length).toBeLessThanOrEqual(61)
+  // the old beats beyond the newest 60 (nobody writes them any more), then the settings (the 60 month-old ones, never this chat's own)
+  expect(removed.filter(p => p.endsWith('.alive')).length).toBe(90)
+  expect(Object.keys(w.files).filter(p => p.endsWith('.alive')).length).toBe(60)
   expect(removed.some(p => p.endsWith('/sohbet-1.json') || p.endsWith('.temizlik.json'))).toBe(false)
   expect(removed.every(p => p.startsWith(`${SHARED_DIR}/`))).toBe(true)
   expect(w.files[`${SHARED_DIR}/sohbet-1.json`]).toBeDefined()
   expect(JSON.parse(w.files[`${SHARED_DIR}/.temizlik.json`]!)).toMatchObject({ removed: expect.any(Number) })
-  // the store: past 120 chats, those with no file go (oldest first, only as many as needed), the held ones stay
+  // the store: past 120 chats the ones set longest ago go, only as many as needed
   const kept = [...w.store.keys()].filter(k => k.startsWith('autoCompact:'))
   expect(kept.length).toBe(120)
   expect(w.store.has('autoCompact:sohbet-1')).toBe(true)

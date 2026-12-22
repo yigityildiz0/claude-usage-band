@@ -3,7 +3,7 @@
 // picks the language, and 'otomatik' follows Claude Code's language setting or the system locale.
 import type { EngineInterface } from 'claude-code'
 
-import type { Mode } from '../types'
+import type { CompactedBy, Mode } from '../types'
 
 export type Lang = 'tr' | 'en'
 export type LangSetting = 'tr' | 'en' | 'otomatik'
@@ -145,7 +145,6 @@ export type Strings = {
   /** the engine's own threshold where it comes first: beside the stepper, and in the strip */
   engineAtShort: (at: number) => string
   /** the context % read against Claude's own (smaller) compaction window, as its own bar shows it */
-  claudeViewTag: (percent: number) => string
   autoEngineShort: (at: number) => string
   compactBtn: string
   compactingBtn: string
@@ -209,10 +208,23 @@ export type Strings = {
   noteOut: (when: string, inDur: string, isRough: boolean, leftDur: string) => string
   noteOk: (projPct: number, isRough: boolean, leftDur: string) => string
 
+  // the three answers of a window, in the fewest words: what is left, when it resets, whether the pace lasts
+  answerLeft: (leftPct: number) => string
+  answerReset: (dur: string) => string
+  answerRunsOut: (clock: string) => string
+  answerLasts: string
+
+  modelWindow: (tokens: string) => string
+  compactedAt: (clock: string, by: string) => string
+  compactedBy: Record<CompactedBy, string>
+  compactedSizes: (before: string, after: string) => string
+  compactedAgents: (n: number) => string
+
   detailNoteIdle: string
   detailNoteHit: (reset: string) => string
-  detailNoteOut: (runOutClock: string, isRough: boolean, reset: string) => string
-  detailNoteProjected: (endUsedPct: number, isRough: boolean, reset: string) => string
+  // where the pace ends, said after what is left and the reset
+  detailNoteOut: (runOutClock: string, isRough: boolean) => string
+  detailNoteProjected: (endUsedPct: number, isRough: boolean) => string
   detailNoteReset: (reset: string) => string
 
   earlyToast: (adj: string, runOut: string, reset: string) => string
@@ -247,6 +259,9 @@ export type Strings = {
   originalEnabled: (id: string) => string
   originalLive: (id: string) => string
   storeBrokenToast: string
+  storeMendedToast: string
+  contextMissing: string
+  cmdFailed: string
   compactBusyToast: string
   compactFailedToast: string
   autoFailedToast: (tries: number) => string
@@ -279,7 +294,6 @@ const TR: Strings = {
   autoCompactAlt: on => `Otomatik sıkıştırma ${on ? 'açık' : 'kapalı'}`,
   autoCompactShort: at => `Oto %${at}`,
   engineAtShort: at => `Claude %${at}`,
-  claudeViewTag: pct => `Claude'da %${pct}`,
   autoEngineShort: at => `Oto Claude %${at}`,
   compactBtn: 'Sıkıştır',
   compactingBtn: 'Sıkıştırılıyor…',
@@ -301,7 +315,7 @@ const TR: Strings = {
   contextTitle: 'Bağlam',
   contextFree: tok => `· ${tok} boş`,
   contextGroups: { Messages: 'Mesajlar', Tools: 'Araçlar', Other: 'Diğer' },
-  noLimitsYet: 'Kullanım limitleri ilk yanıttan sonra görünür.',
+  noLimitsYet: 'Kullanım limitleri henüz gelmedi; gelince burada görünür.',
   loading: 'Kota okunuyor…',
   quotaUnavailable: 'Kota okunamadı',
   shortLegend: '% = dolan kısım',
@@ -344,12 +358,23 @@ const TR: Strings = {
   noteOk: (projPct, rough, leftDur) =>
     `Bu hızla sıfırlanmaya kadar en çok %${projPct}${rough ? `${NB}(tahmini)` : ''} – ${whole(`${leftDur} sonra sıfırlanır`)}`,
 
+  answerLeft: left => `%${left} kaldı`,
+  answerReset: dur => `${dur} sonra sıfırlanır`,
+  answerRunsOut: clock => `bu hızla ~${clock} biter`,
+  answerLasts: 'bu hızla yeter',
+
+  modelWindow: tok => `model ${tok}`,
+  compactedAt: (clock, by) => `Son sıkıştırma ${whole(clock)} (${by})`,
+  compactedBy: { claude: 'Claude', bant: 'bant', elle: 'elle', mod: 'başka mod' },
+  compactedSizes: (before, after) => `${before} → ${after}`,
+  compactedAgents: n => `alt ajanlarda ${n} sıkıştırma`,
+
   detailNoteIdle: 'Sonraki mesajla başlar',
   detailNoteHit: reset => `Tükendi · açılış ${reset}`,
-  detailNoteOut: (clock, rough, reset) => `Bitiş ~${whole(clock)}${rough ? `${NB}(tahmini)` : ''} · sıfırlama ${reset}`,
-  detailNoteProjected: (endUsed, rough, reset) =>
-    `Dönem sonu ~%${endUsed} dolu${rough ? `${NB}(tahmini)` : ''} · sıfırlama ${reset}`,
-  detailNoteReset: reset => `Sıfırlama ${reset}`,
+  detailNoteOut: (clock, rough) => `Bitiş ~${whole(clock)}${rough ? `${NB}(tahmini)` : ''}`,
+  detailNoteProjected: (endUsed, rough) =>
+    `Dönem sonu ~%${endUsed} dolu${rough ? `${NB}(tahmini)` : ''}`,
+  detailNoteReset: reset => `sıfırlama ${reset}`,
 
   earlyToast: (adj, runOut, reset) =>
     `Erken bitiş uyarısı: bu hızla ${adj} limit ${runOut} civarı dolar; sıfırlanma ${reset}.`,
@@ -384,10 +409,13 @@ const TR: Strings = {
     `İki kota bandı açık: özgün usage-quota ayarda kapalı ama açık bir sohbette hâlâ yüklü. Açık sohbetlerde /reload-plugins yapın; kalıcı için terminalde "claude plugin uninstall ${id}".`,
   storeBrokenToast:
     'Kota bandı: ayar deposu bozuk; ayarlar yedek dosyalarda tutuluyor (plugins/data/kota-bandi). Onarım için README\'deki "Ayar deposu bozulursa" adımına bakın.',
+  storeMendedToast: 'Kota bandı: ayar deposu bozulmuştu; onarıldı, yedekteki ayarlar geri yüklendi.',
+  contextMissing: 'henüz okunamadı',
+  cmdFailed: 'Kota bandı bu komutu şu an yanıtlayamadı; birkaç saniye sonra yeniden deneyin.',
   compactBusyToast: 'Sıkıştırma başlatılamadı: yanıt sürüyor. Yanıt bitince yeniden deneyin.',
   compactFailedToast: 'Sıkıştırma başlatılamadı. Birkaç saniye sonra yeniden deneyin.',
   autoFailedToast: n =>
-    `Otomatik sıkıştırma ${n} denemede başlatılamadı; bağlam eşiğin altına inene kadar yeniden denenmez. Sıkıştır düğmesiyle elle başlatabilirsiniz.`,
+    `Otomatik sıkıştırma ${n} denemede başlatılamadı; en az 5 dakika sonra, bir yanıt bitince yeniden denenir. Beklemeden Sıkıştır düğmesine basabilirsiniz.`,
   autoSkippedToast: 'Otomatik sıkıştırma atlandı',
   autoStillAboveToast: (pct, at) =>
     `Sıkıştırmadan sonra bağlam hâlâ %${pct}, eşik %${at}: bağlam eşiğin altına inene kadar otomatik sıkıştırma bekler`,
@@ -400,9 +428,9 @@ const TR: Strings = {
 }
 
 const EN: Strings = {
-  cmdDescription: 'Toggle the usage band, pick a view (detailed, compact, strip), or set language (tr, en, auto)',
-  cmdHint: '[detailed|compact|strip|on|off|lang tr|en|auto]',
-  cmdUsage: 'Usage: /kota (toggle), /kota detailed, /kota compact, /kota strip, or /kota lang tr|en|auto',
+  cmdDescription: 'Toggle the usage band, pick a view (detailed, short, strip), or set language (tr, en, auto)',
+  cmdHint: '[detailed|short|strip|on|off|lang tr|en|auto]',
+  cmdUsage: 'Usage: /kota (toggle), /kota detailed, /kota short, /kota strip, or /kota lang tr|en|auto',
   cmdModeSet: m => `Usage band: ${EN.modeName[m]} view.`,
   cmdLangSet: (setting, active) =>
     setting === 'otomatik'
@@ -410,18 +438,17 @@ const EN: Strings = {
       : `Usage band language: ${EN.langName[setting]}.`,
   cmdBandOn: 'Usage band shown.',
   cmdBandOff: 'Usage band hidden. Auto-compact keeps running; run /kota to show it again.',
-  modeName: { detayli: 'detailed', kisa: 'compact', serit: 'strip' },
+  modeName: { detayli: 'detailed', kisa: 'short', serit: 'strip' },
   langName: { tr: 'Turkish', en: 'English', otomatik: 'auto' },
 
   autoCompactLabel: 'Auto-compact',
   autoCompactAlt: on => `Auto-compact ${on ? 'on' : 'off'}`,
   autoCompactShort: at => `Auto ${at}%`,
   engineAtShort: at => `Claude ${at}%`,
-  claudeViewTag: pct => `in Claude ${pct}%`,
   autoEngineShort: at => `Auto Claude ${at}%`,
   compactBtn: 'Compact',
   compactingBtn: 'Compacting…',
-  btnToCompact: '▾ Compact',
+  btnToCompact: '▾ Short',
   btnToDetailed: '▴ Details',
   btnToStrip: '─ Strip',
   btnStripOpen: '▴ Open',
@@ -439,7 +466,7 @@ const EN: Strings = {
   contextTitle: 'Context',
   contextFree: tok => `· ${tok} free`,
   contextGroups: { Messages: 'Messages', Tools: 'Tools', Other: 'Other' },
-  noLimitsYet: 'Usage limits appear after the first reply.',
+  noLimitsYet: 'No usage limits yet; they show here as soon as they arrive.',
   loading: 'Reading usage…',
   quotaUnavailable: 'Quota unavailable',
   shortLegend: '% = share used',
@@ -482,12 +509,23 @@ const EN: Strings = {
   noteOk: (projPct, rough, leftDur) =>
     `At most ${projPct}% used by reset${rough ? `${NB}(est.)` : ''} – ${whole(`resets in ${leftDur}`)}`,
 
+  answerLeft: left => `${left}% left`,
+  answerReset: dur => `resets in ${dur}`,
+  answerRunsOut: clock => `at this pace out ~${clock}`,
+  answerLasts: 'on track',
+
+  modelWindow: tok => `model ${tok}`,
+  compactedAt: (clock, by) => `Last compaction ${whole(clock)} (${by})`,
+  compactedBy: { claude: 'Claude', bant: 'band', elle: 'by hand', mod: 'another mod' },
+  compactedSizes: (before, after) => `${before} → ${after}`,
+  compactedAgents: n => `${n} in subagents`,
+
   detailNoteIdle: 'Starts on next message',
   detailNoteHit: reset => `Limit reached · opens ${reset}`,
-  detailNoteOut: (clock, rough, reset) => `Runs out ~${whole(clock)}${rough ? `${NB}(est.)` : ''} · resets ${reset}`,
-  detailNoteProjected: (endUsed, rough, reset) =>
-    `~${endUsed}% used at reset${rough ? `${NB}(est.)` : ''} · resets ${reset}`,
-  detailNoteReset: reset => `Resets ${reset}`,
+  detailNoteOut: (clock, rough) => `Runs out ~${whole(clock)}${rough ? `${NB}(est.)` : ''}`,
+  detailNoteProjected: (endUsed, rough) =>
+    `~${endUsed}% used at reset${rough ? `${NB}(est.)` : ''}`,
+  detailNoteReset: reset => `resets ${reset}`,
 
   earlyToast: (adj, runOut, reset) =>
     `Early limit warning: at this pace the ${adj} limit runs out around ${runOut}; resets ${reset}.`,
@@ -522,10 +560,13 @@ const EN: Strings = {
     `Two usage bands are on: usage-quota is disabled in settings but still loaded in an open chat. Run /reload-plugins in open chats; to remove permanently, run "claude plugin uninstall ${id}".`,
   storeBrokenToast:
     'Usage band: settings store is corrupted; settings are kept in fallback files (plugins/data/kota-bandi). See "If the settings store is corrupted" in README.',
+  storeMendedToast: 'Usage band: the settings store was corrupted; it is repaired and the settings kept in the fallback files are back.',
+  contextMissing: 'not read yet',
+  cmdFailed: 'The usage band could not answer this command right now; try again in a few seconds.',
   compactBusyToast: 'Could not start compaction: a reply is in progress. Try again once it finishes.',
   compactFailedToast: 'Could not start compaction. Try again in a few seconds.',
   autoFailedToast: n =>
-    `Auto-compact failed after ${n} attempts; it will wait until context drops below the threshold. You can compact manually with the Compact button.`,
+    `Auto-compact could not start in ${n} attempts; it tries again when a reply ends, at least 5 minutes from now. To compact without waiting, press Compact.`,
   autoSkippedToast: 'Auto-compact skipped',
   autoStillAboveToast: (pct, at) =>
     `Context is still at ${pct}% after compacting (threshold ${at}%): auto-compact will wait until context drops below the threshold`,

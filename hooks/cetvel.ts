@@ -566,7 +566,7 @@ export function readSnapshot(body: unknown, now: number): { others: Other[]; cla
 }
 
 /**
- * One look at the service, on its own timer (never inside the band's 3s tick): sends
+ * One look at the service, a job of its own on the one timer (dongu.ts), never part of a reading: sends
  * the figures waiting to go, then reads the snapshot every 10 s, a 304 when unchanged.
  */
 export async function tick($: EngineInterface, now: number): Promise<void> {

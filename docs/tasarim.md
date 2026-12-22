@@ -1,103 +1,102 @@
 # Tasarım notları
 
-Kota Bandı'nın görünüm ilkeleri, görünüm durumları ve genişlik kırılımları (sürüm 0.10.4). Bant
-`AbovePrompt` bileşeni olarak `terminal`, `desktop` ve `mobile` yüzeylerinde çizilir. Davranışın
-kaynağı `hooks/register.tsx`, metinler `hooks/dil.ts`, tahmin `hooks/tahmin.ts`.
+Sürüm 0.11.0. Bandın neyi, hangi sırayla ve hangi genişlikte gösterdiğini; kodun nasıl bölündüğünü ve neden böyle olduğunu anlatır.
+Sıkıştırma kuralları README'nin [Otomatik sıkıştırma](../README.md#otomatik-sıkıştırma) bölümündedir.
 
-## İlkeler
+## Üç yanıt
 
-- **Rozet yok, ton var:** yüzdelerin arkasında renkli kutu yoktur; durum, temanın `success`,
-  `warning`, `error` anahtarlarıyla ve çubuğun rengiyle anlatılır. İkincil metin `inactive`.
-- **Tek anlam: dolan.** Her limit (5 saat, haftalık, model sayaçları, diğer platformlar) ve
-  bağlam **dolan** payı gösterir (`%91 doldu` / `91% used`). Çubuk dolana kadar dolar; tahmin
-  çentiği bu hızla sıfırlamada varılacak noktayı işaretler (en az 1 puan ilerideyse).
-- **%99,6 dolu değildir:** gösterilen yüzde 100'e ulaşana dek en çok `%99` yazar.
-- **Plan adı yok:** abonelik planının adı hiçbir yerde gösterilmez.
-- **Çift dil:** tüm görünür metin `hooks/dil.ts` içindeki tek Türkçe + İngilizce tablodan gelir;
-  düğme genişlikleri etkin dildeki gerçek metin uzunluğundan hesaplanır.
-- **Yüzey farkı:** masaüstü ve mobilde yarı saydam çerçeve ve piksel çubuklar; terminalde
-  çerçevesiz, çizgi karakterli çubuklar ve sağ üstteki ana uygulama düğmesi için 4 sütun boşluk
-  (`HOST_HIDE`).
+Bant üç soruyu bir bakışta yanıtlamak için vardır. Ayrıntılı görünüm onları her pencere için bu sırayla verir. Kısa ve Şerit yalnız kişiyi ilk durduracak pencere için, sığdığı kadar verir; Kısa'da sıra değişir (tempo ve kalan başlıkta, sıfırlanma altında):
 
-## Görünüm durumları
+| Soru | Ayrıntılı | Kısa | Şerit |
+|---|---|---|---|
+| Ne kadar hakkım kaldı? | `%54 kaldı` | başlıkta `Haftalık %54 kaldı` | `%54 kaldı` |
+| Ne zaman yenileniyor? | `sıfırlama Çar 16:00 (3 g 7 sa)` | adın yanında `3g 7sa` | `3g 7sa sonra sıfırlanır` |
+| Bu hızla ne zaman biter? | `Dönem sonu ~%81 dolu` ya da `▲ Bitiş ~23:10` | başlık cümlesi | `bu hızla yeter` ya da `bu hızla ~23:10 biter` |
 
-```mermaid
-stateDiagram-v2
-    [*] --> Ayrintili
-    Ayrintili --> Kisa: "▾ Kısa" ya da /kota kısa
-    Kisa --> Ayrintili: "▴ Ayrıntılı" ya da /kota ayrıntılı
-    Ayrintili --> Serit: "─ Şerit" ya da /kota şerit
-    Kisa --> Serit: "─ Şerit" ya da /kota şerit
-    Serit --> Ayrintili: tık ya da Enter, son açık Ayrıntılıysa
-    Serit --> Kisa: tık ya da Enter, son açık Kısaysa
+- **Çubuk ve büyük yüzde kullanılanı gösterir** (`%46 doldu`), tempo çentiği dolgunun ilerisindedir. Kalan, yazıyla ve bir kez söylenir;
+  aynı satırda iki farklı büyük yüzde olmaz.
+- **`▲` yalnız gerçek uyarıda çıkar** ve ilgili yanıtın yanında durur: limit dolmuşsa ya da erken bitiş sarı/kırmızı düzeydeyse. Bitişi
+  uzak, az kullanılmış bir pencere yeşildir ve işaret almaz.
+- **Bitiş saati yuvarlanır** (yakınsa 5 dk, uzaksa 15 dk ya da 1 saat): tahminin kesinliği o kadardır; ayrıca sayı her ölçümde oynayıp bandı yeniden çizdirmez.
+- **Model sayacı** (`Haftalık · Fable`) kendi satırıdır, genel başlığı etkilemez.
+
+## Bağlam ve sıkıştırma eşiği
+
+- Bütün bağlam yüzdeleri **Claude'un sıkıştırma penceresinin** payıdır; Claude'un kendi çubuğuyla aynı sayı. Model penceresi daha büyükse ikisi de yazılır: `433k · model 1M` (dar yerde yalnız `433k`).
+- Bantta **tek eşik** yazar: kişi seçmediyse `Claude %92` (soluk), seçtiyse `%75`. Seçilen eşik masaüstü ve mobil uygulamada çubukta çentik olarak da görünür; terminalde çizilmez.
+- `−` bir alt 5'in katına iner, `+` Claude'unkine varınca ona uyar ve soluklaşır.
+- Son sıkıştırma tek satırdır: `Son sıkıştırma 09:00 (Claude) · 367k → 96k · alt ajanlarda 1 sıkıştırma`.
+
+## Görünümler
+
+```
+Ayrıntılı ──[▾ Kısa]──▶ Kısa ──[─ Şerit]──▶ Şerit (tek satır)
+    ▲                     │                     │
+    └────[▴ Ayrıntılı]────┘                     │
+    └────────── tek tık / Enter: son açık görünüm
+Kapalı: /kota kapat (ya da /kota); geri: /kota
 ```
 
-Görünüm tüm sohbetlerde tek ayardır ve zaman damgasıyla (`{ mode, last, t }`) tutulur; her
-sohbet 1,5 sn'de bir bakar ve yalnız gördüğünden yeni bir kaydı alır. Saklı eski `gizli` değeri
-açılışta `serit` olur.
+Durum zaman damgasıyla tutulur ve bütün sohbetlerde ortaktır. Eski `gizli` kaydı `serit` olarak okunur.
 
-**Kapalı** ayrı bir anahtardır (`bandOn`): `/kota` bandı açıp kapatır, `/kota kapat` / `/kota aç`
-kesin olarak kapatır ya da açar; bant açılınca son görünüm geri gelir. Kapalıyken bir görünüm
-adı (`/kota şerit` gibi) o görünümü seçip bandı açar. Kapalıyken otomatik sıkıştırma sürer.
+## Genişlik
 
-- **Ayrıntılı (`detayli`):** başlık + denetimler + gösterilen her pencere için çubuk ve bitiş /
-  sıfırlama notu + bağlam (pencere boyu, `%X doldu · Y boş`, Mesajlar / Araçlar / Diğer dökümü) +
-  Kadran çalışıyorsa diğer platformlar.
-- **Kısa (`kisa`):** tek satırlık öz başlık + denetimler + etiketli çubuklar.
-- **Şerit (`serit`):** tek satır, tek `Button`: durum noktası, en sıkışık pencere ve bağlam
-  doluluğu; genişse sağda `Oto %75`. Fare, klavye odağı ve ekran okuyucu etiketiyle çalışır.
+`innerWidth = max(20, bodyColumns)`. Masaüstünde yazı orantılı olduğundan bir karakter ortalama 0,8 hücre sayılır; terminalde 1 hücredir ve sağ üstteki `[-]` için 4 hücre ayrılır.
+Aşağıdaki sınırlar dilin gerçek metin uzunluğundan hesaplanır, sabit değildir.
 
-## Renk ve kontrast
-
-Tema dosyası okunmaz; bant hem koyu (`#262624`) hem açık (`#faf9f5`) zeminde çalışacak biçimde
-seçilmiştir. Metinde temanın kendi anahtarları kullanılır; çubuk ve nokta dolguları en az 3:1
-olan orta tonlardır.
-
-| Kullanım | Değer | Koyu zemin | Açık zemin |
-|---|---|---|---|
-| Çubuk / nokta, rahat | `#149245` | 3.77:1 | 3.82:1 |
-| Çubuk / nokta, dikkat | `#c26606` | 3.75:1 | 3.84:1 |
-| Çubuk / nokta, kritik | `#e14348` | 3.68:1 | 3.91:1 |
-| Mesajlar / Araçlar / Diğer ve çentik | `#0987a8` / `#7968eb` / `#767d8d` | 3.60–3.67:1 | 3.92–3.99:1 |
-
-Renk eşikleri (`hooks/tahmin.ts`): dolan %75'ten kehribar, %90'dan kırmızı. Sağlam bir bitiş
-tahmini %30'dan kehribara, %85'ten kırmızıya; kaba bir tahmin %60'tan kehribara çeker.
-
-## Genişlik kırılımları
-
-En küçük desteklenen iç genişlik 20 sütundur; hiçbir genişlikte sayı binmez ya da kırpılmaz
-(genişlik testleri `tests/band.test.tsx`).
-
-### Ayrıntılı görünüm
-
-| İç genişlik | Yerleşim |
+| Görünüm | Kural |
 |---|---|
-| 84 ve üstü | Claude ve Bağlam yan yana (iki sütun en az 40 + 4 boşluk) |
-| 84'ün altı | Claude ve Bağlam alt alta |
-| 81 ve üstü | Diğer platformlar 4 sütunlu tablo (Platform 24, iki pencere 18'er, Sıfırlama 15) |
-| 64–80 | 3 sütunlu tablo; sıfırlama üzerine gelince açılır |
-| 42–63 | Her platform iki satırlı kart, mini çubuklu |
-| 42'nin altı | Çubuksuz metin kartları |
+| **Ayrıntılı** | 84 hücreden itibaren limitler ve bağlam yan yana, altında alt alta. Üç yanıt tek satıra sığarsa tek satır; sığmazsa kalan ve sıfırlama birinci, tempo ikinci satır; çok darda her biri ayrı satır |
+| **Kısa** | Tek satır, iki satır ya da her öge ayrı satır; hangisi sığarsa. 28 hücrenin altında yüzdelerin anlamı üstte bir kez yazılır |
+| **Şerit** | Hiç alt satıra geçmez; en zengin metinden en kısaya doğru ilk sığan çizilir. Üç yanıt tam sığmıyorsa önce sıkıştırma eşiği, sonra sıradaki daha az önemli yanıt düşer: limit bitecekse bitiş saati, bitmeyecekse sıfırlanma kalır |
 
-Satır etiketi sütunu, sütunun en çok 4/10'u kadardır (en az 8); bir model sayacının uzun etiketi
-sığmazsa yalnız model adı, o da sığmazsa üç noktayla kısaltılmış adı yazılır.
+- Şeridin sağında bayat veri ya da çift bant uyarısı varsa metin, uyarıya yer kalacak kadar kısaltılır.
+- **Yükseklik:** `maxRows` yetmiyorsa önce diğer platformlar tek satıra katlanır, sonra Kısa görünüme düşülür; kişinin seçimi değişmez.
+- 34, 40, 60, 84, 100 ve 175 hücrede; üç görünüm, iki dil ve iki yüzeyde taşma ve kırpma olmadığı testle ölçülür (320, 480, 800 ve 1400 px dahil).
 
-**Yükseklik (`maxRows`):** önce diğer platformlar tablosu tek satırlık özete katlanır; çekirdek
-Ayrıntılı gövde bile sığmıyorsa tercih korunarak geçici olarak Kısa görünüm çizilir.
+## Renk ve karşıtlık
 
-### Kısa görünüm
+Tema dosyası okunmaz. Yazılar Claude Code'un tema anahtarlarını kullanır; çubuklar iki zeminde de okunan orta tonlardır.
 
-Kırılımlar sabit sayı değil, etkin dildeki ad, süre ve yüzde hücrelerinin gerçek genişliğinden
-hesaplanır:
+| Kullanım | Değer | Koyu (`#262624`) | Açık (`#faf9f5`) |
+|---|---|---|---|
+| Yazı ve etiket | `text` | ≥ 11:1 | ≥ 11:1 |
+| İkincil yazı | `inactive` | tema | tema |
+| Durum yazısı ve işareti | `success` / `warning` / `error` | tema, ≥ 4,5:1 | tema, ≥ 4,5:1 |
+| Çubuk (yeşil / kehribar / kırmızı) | `#149245` / `#c26606` / `#e14348` | 3,68-3,77:1 | 3,82-3,91:1 |
+| Mesajlar / Araçlar / Diğer ve çentik | `#0987a8` / `#7968eb` / `#767d8d` | 3,60-3,67:1 | 3,92-3,99:1 |
 
-1. Tüm öğeler tam adlarla tek satıra sığıyorsa (her çubuk en az 6 hücre) tek satır.
-2. Sığmıyorsa kısa adlarla tek satır.
-3. O da sığmıyorsa iki satır: üstte limitler, altta tam genişlikte Bağlam.
-4. Daha darda üç satır alt alta, yüzdeler sağa hizalı; çok darda (yaklaşık 28 sütunun altı)
-   yüzde eki düşer ve üstte tek satırlık soluk bir açıklama çıkar.
+Renk tek başına anlam taşımaz: her düzeyin yazılı yüzdesi, uyarının ayrıca `▲` işareti vardır. Bantta hareketli öge yoktur.
 
-### Şerit
+## Kodun bölünmesi
 
-Kullanılabilir genişliğe (`iç genişlik − HOST_HIDE`, en az 16) göre aşamalı tek satır: geniş
-panelde iki pencere + bağlam + sağda `Oto %X`; daraldıkça önce sağdaki bilgi, sonra ikinci
-pencere, sonra bağlam düşer. Şerit hiçbir genişlikte ikinci satıra taşmaz.
+Eskiden `register.tsx` 3034 satırlık tek parçaydı; şimdi yalnız kancaları kaydeder.
+
+| Dosya | İş |
+|---|---|
+| `hooks/register.tsx` | Kancalar ve `/kota` |
+| `hooks/dongu.ts` | Tek zamanlayıcı (5 sn) ve iş tablosu; açılış, bakım |
+| `hooks/okuma.ts`, `baglam.ts` | Sayıların okunması; bağlam ölçeği ve dökümü |
+| `hooks/limitler.ts`, `tempo.ts`, `tahmin.ts` | Limitler, kullanım hızı, bitiş tahmini ve metinleri |
+| `hooks/sikistirma.ts`, `esik.ts` | Tek eşik, soru, yedek; sohbet başına kayıt |
+| `hooks/durum.ts` | Durum değerleri; okuma ve yazma yalnız buradan |
+| `hooks/ciz/` | Çizim: `tuval` (ne çizilecek), `ayrintili`, `kisa`, `serit`, `denetim`, `diger`, `ortak`, `parcalar` |
+| `hooks/dil.ts` | Kullanıcıya görünen bütün metinler, Türkçe ve İngilizce |
+| `hooks/cetvel.ts`, `shared.ts`, `kalici.ts`, `kaynak.ts`, `sahip.ts` | Kadran köprüsü, tahmin dosyası, ayar deposu, bakım sınırları, çift kopya |
+
+**Motorun iki kuralı** bölünmeyi belirler: `$` yalnız `function` bildirimi olan modül fonksiyonlarına geçebilir (nesneye ya da metoda konmaz); bir durum değeri yalnız tanımlandığı dosyada okunup yazılabilir.
+
+## Başarım
+
+Durum yalnız çizilen bir şey değiştiğinde yazılır; yazılmayan durum çizim doğurmaz. Sohbet boşta kaldıkça işler 2, 4, 8 kat seyrekleşir.
+
+| Boşta 1 dakika | 0.10.6 | 0.11.0 |
+|---|---|---|
+| Zamanlayıcı uyanması | 81 | 12 |
+| Bağlam dökümü sayımı | 22 | 1 |
+| Ayar deposu okuması | 212 | 51 |
+| Dosya okuması | 194 | 10-12 |
+| Dosya yazması | 12 | 0-4 |
+| Çizim | 1 | 0 |
+
+Aralık, günde bir kez yapılan bakımın o dakikaya denk gelip gelmemesindendir. Sayılar `tests/basarim.test.tsx` ile alınır; üst sınırları aynı test denetler.

@@ -88,6 +88,15 @@ export function usedLevel(p: number): Level {
 
 const worse = (a: Level, b: Level): Level => (a > b ? a : b)
 
+/** One window's reset time as two readings give it: a few minutes apart at most. */
+export const SAME_WINDOW_MS = 10 * MINUTE
+export const sameWindow = (a: string | undefined, b: string | undefined): boolean => {
+  if (a === undefined || b === undefined) return false
+  const ta = Date.parse(a)
+  const tb = Date.parse(b)
+  return Number.isFinite(ta) && Number.isFinite(tb) && Math.abs(ta - tb) <= SAME_WINDOW_MS
+}
+
 // a Cetvel forecast is for this window when its reset is this one's, give or take
 const SAME_RESET_MS = 10 * MINUTE
 
@@ -265,6 +274,17 @@ export function dayTime(t: number, now: number, lang: Lang = 'tr'): string {
   return `${weekday(t, lang)} ${time(t, lang)}`
 }
 
+/**
+ * A run-out is an estimate: its clock is said to 5 minutes within the hour, to 15 within the day, to the hour past
+ * that. It is no less true, and it does not flicker at every reading.
+ */
+export function runOutShown(f: Forecast, now: number): number {
+  if (!Number.isFinite(f.runOutAt)) return f.runOutAt
+  const away = f.runOutAt - now
+  const step = away < HOUR ? 5 * MINUTE : away < DAY ? 15 * MINUTE : HOUR
+  return Math.max(now, Math.min(f.resetsAt, Math.round(f.runOutAt / step) * step))
+}
+
 export function headline(list: readonly Forecast[], now: number, lang: Lang = 'tr'): { text: string; level: Level } | null {
   const lead = binding(list)
   if (!lead) return null
@@ -275,7 +295,7 @@ export function headline(list: readonly Forecast[], now: number, lang: Lang = 't
   }
   if (lead.status === 'out') {
     return {
-      text: t.headlineOut(t.windowAdj(lead.kind), shortClock(lead.runOutAt, now, lang), dayTime(lead.resetsAt, now, lang), lead.isRough),
+      text: t.headlineOut(t.windowAdj(lead.kind), shortClock(runOutShown(lead, now), now, lang), dayTime(lead.resetsAt, now, lang), lead.isRough),
       // a firm run-out is a warning in colour too, a rough one only as strong as what is used
       level: worse(lead.level, lead.isRough ? 0 : 1),
     }
@@ -300,7 +320,7 @@ export function shortHeadline(list: readonly Forecast[], now: number, lang: Lang
   }
   if (lead.status === 'out') {
     return {
-      text: t.shortHeadlineOut(t.windowAdj(lead.kind), shortClock(lead.runOutAt, now, lang), lead.isRough),
+      text: t.shortHeadlineOut(t.windowAdj(lead.kind), shortClock(runOutShown(lead, now), now, lang), lead.isRough),
       level: worse(lead.level, lead.isRough ? 0 : 1),
     }
   }
@@ -334,20 +354,18 @@ export function noteOf(f: Forecast, now: number, lang: Lang = 'tr'): string {
   return t.noteOk(shownPercent(Math.min(100, f.projected)), f.isRough, leftDur)
 }
 
-/** Concise single-line subtitle under a Claude window's remaining bar. */
-export function detailNoteOf(f: Forecast, now: number, lang: Lang = 'tr'): string {
+/** What a window's row says under its bar: when it resets, then where the pace ends (nothing where it adds nothing). */
+export type DetailNote = { reset: string; pace?: string }
+
+export function detailNoteOf(f: Forecast, now: number, lang: Lang = 'tr'): DetailNote {
   const t = stringsOf(lang)
-  if (f.status === 'idle') return t.detailNoteIdle
-  const reset = `${whole(shortClock(f.resetsAt, now, lang))} (${whole(spaceDuration(f.resetsAt - now, lang))})`
-  if (f.status === 'hit') return t.detailNoteHit(reset)
-  if (f.status === 'out') {
-    return t.detailNoteOut(shortClock(f.runOutAt, now, lang), f.isRough, reset)
-  }
+  if (f.status === 'idle') return { reset: t.detailNoteIdle }
+  const at = `${whole(shortClock(f.resetsAt, now, lang))} (${whole(spaceDuration(f.resetsAt - now, lang))})`
+  if (f.status === 'hit') return { reset: t.detailNoteHit(at) }
+  const reset = t.detailNoteReset(at)
+  if (f.status === 'out') return { reset, pace: t.detailNoteOut(shortClock(runOutShown(f, now), now, lang), f.isRough) }
   const endUsed = shownPercent(Math.min(100, f.projected))
-  if (endUsed > usedOf(f)) {
-    return t.detailNoteProjected(endUsed, f.isRough, reset)
-  }
-  return t.detailNoteReset(reset)
+  return endUsed > usedOf(f) ? { reset, pace: t.detailNoteProjected(endUsed, f.isRough) } : { reset }
 }
 
 /** The forecast tick's percent, or none when there is nothing ahead to mark. */
@@ -373,5 +391,5 @@ export function isEarly(f: Forecast): boolean {
 
 export function earlyText(f: Forecast, now: number, lang: Lang = 'tr'): string {
   const t = stringsOf(lang)
-  return t.earlyToast(t.windowAdj(f.kind), dayTime(f.runOutAt, now, lang), dayTime(f.resetsAt, now, lang))
+  return t.earlyToast(t.windowAdj(f.kind), dayTime(runOutShown(f, now), now, lang), dayTime(f.resetsAt, now, lang))
 }

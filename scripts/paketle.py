@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 GORUNUMLER = ["hafta", "hafta-model", "hepsi", "baglam"]
-INCLUDE = ["hooks", "types", "README.md", "README.tr.md", "LICENSE", ".claude-plugin/icon.png"]
+INCLUDE = ["hooks", "types", "skills", "README.md", "README.tr.md", "UPDATE.md", "LICENSE", ".claude-plugin/icon.png"]
 
 
 def files():

@@ -1,7 +1,7 @@
 {
   "name": "kota-bandi",
-  "version": "0.10.6",
-  "description": "Usage-quota band above the prompt box, in English or Turkish: used share of the 5-hour (Max/Pro), weekly and per-model weekly windows, run-out forecast, context fill (200k/1M), one-click and automatic compaction, detailed, compact and one-line strip views, optional other-platform quotas through Kadran. A fork of usage-quota 0.1.6.",
+  "version": "0.11.0",
+  "description": "Usage band above the prompt box, in English or Turkish: how much of your plan is left, when it resets and whether it lasts at this pace, for the 5-hour (Max/Pro), weekly and per-model weekly windows. Also context fill, one-click compaction and auto-compact that follows Claude's own threshold unless you choose an earlier one. Detailed, Short and one-line Strip views; optional other-platform quotas through Kadran. A fork of usage-quota 0.1.6.",
   "author": {
     "name": "Yiğit Yıldız (fork); original author Anant Raghunath"
   },

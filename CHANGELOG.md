@@ -3,6 +3,60 @@
 Versions between 0.5.0 and 0.10.4 were not all published; changes whose exact version was not
 recorded are grouped under "0.6.0 to 0.10.0".
 
+## 0.11.0
+
+What you will see:
+
+- **Three answers:** what is left, when it resets, and whether it lasts at this pace
+  (`54% left · resets Wed 16:00 (3d 7h) · ~81% used at reset`). The Detailed view gives them for every
+  window; Short and Strip for the window that stops you first, as far as they fit.
+- **The context percentage matches Claude Code's own bar.** It is a share of the window Claude Code
+  compacts in; a larger model window is named beside it (`400k · model 1M`). The separate
+  `in Claude 62%` tag is gone.
+- **The last compaction is noted:** when, by whom, and the size before and after. Compactions inside
+  subagents are counted.
+- Run-out times are rounded (5 minutes, 15 minutes or an hour, depending on how far off they are).
+- `▲` appears only for a real warning, not for a run-out that is far off with little used.
+- The Short view's button reads `▾ Short`; it used to share its name with the **Compact** button.
+
+Changed on purpose:
+
+- **The band no longer compacts at 75% by default.** Until you choose a percentage, Claude Code
+  compacts at its own threshold and the band starts nothing. Choose a lower one with `−` to have it
+  earlier. Where Claude Code's own auto-compact is off, 75% still applies.
+- **Percentages chosen earlier are converted once** to the same number of tokens on the new scale
+  (30% of a 1M window becomes 69% of a 433k one). One that comes out at or above Claude's threshold
+  follows Claude. The old default of 75% does not count as chosen, also in chats where only the
+  auto-compact switch was pressed; if you had picked 75% by hand, pick it again.
+- **The auto-compact setting is no longer shared with Claude Pixel Office** (`piksel-ofis`). The old
+  shared files are not read or written any more; the daily cleanup removes them as they age (beats
+  after a day, settings after 30 days). The forecast file is still shared. Office 2.5.3 and older can still start compactions of their own; turn off their auto-compact setting.
+- With auto-compact switched off, the band still shows where Claude Code compacts.
+
+Fixed:
+
+- After `/clear`, and when you return to a chat, the band no longer stays on "Reading usage…". The
+  view, language, on/off and auto-compact settings are kept; auto-compact could switch itself off before.
+- A corrupted settings store is repaired automatically. The broken file is set aside.
+- When the context cannot be read the band says so, and recovers by itself. In an idle chat a model
+  change shows within 5 seconds.
+- The daily cleanup never removes the open chat's settings, also while the store is broken.
+- English says "short" for the Short view everywhere, `/kota` errors follow the band's language, and
+  the auto-compact failure message says when it tries again.
+
+Performance:
+
+- One 5-second timer replaces nine. In one idle minute, counted by a test on a simulated chat: timer
+  wake-ups 81 to 12, context counts 22 to 1, file reads 194 to 10-12, settings-store reads 212 to 51.
+- The band redraws only when something visible has changed. The exact context count is kept for up to
+  12 hours while tools and memory files stay the same, and is skipped in the Strip.
+
+For contributors:
+
+- `hooks/register.tsx` now only registers the hooks; the work is split into modules and `hooks/ciz/`.
+- 168 tests pass. A real compaction, the look in the desktop app and the Kadran connection were not
+  tried live with this version before these notes were written.
+
 ## 0.10.6
 
 - The band and Claude's own context bar could show different % for the same chat (37% against 62%): Claude reads its bar

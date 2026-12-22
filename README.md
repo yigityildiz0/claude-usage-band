@@ -7,7 +7,7 @@
 <h1 align="center">Kota Bandı <sub>(claude-usage-band)</sub></h1>
 
 <p align="center">
-  A Claude Code plugin that shows how much of your plan is used, when it will run out, and how full the context is, right above the prompt box. It compacts the chat before it overflows.
+  A Claude Code plugin that shows how much of your plan is left, when it resets, whether it will last, and how full the chat is, right above the prompt box.
 </p>
 
 <p align="center">
@@ -21,38 +21,37 @@
 <p align="center"><b>English</b> | <a href="#turkce">Türkçe</a></p>
 
 <p align="center">
-  <a href="https://github.com/yigityildiz0/claude-usage-band/releases/latest/download/claude-usage-band.zip"><img src="https://img.shields.io/badge/Download-latest%20zip-2ea44f?style=for-the-badge&logo=github" alt="Download the latest release zip"></a>
   <a href="#install"><img src="https://img.shields.io/badge/Install-in%20Claude%20Code-D97757?style=for-the-badge" alt="Install in Claude Code"></a>
   <a href="https://github.com/yigityildiz0/claude-usage-band/releases"><img src="https://img.shields.io/badge/Releases-all%20versions-555?style=for-the-badge" alt="All releases"></a>
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Changelog-what's%20new-555?style=for-the-badge" alt="Changelog"></a>
 </p>
 
-Kota Bandı is a Claude Code plugin that shows how much of your plan you’ve used, just above the box where you type.
-If you’re on track to hit a limit before it resets, the band estimates when.
-It also shows how much room is left in the chat and automatically condenses the conversation when it reaches the threshold you set.
+Kota Bandı is a Claude Code plugin that puts one band just above the box where you type. It answers three questions: how much of your plan is left, when it resets, and whether it will last at this pace.
+It also shows how full the chat is. When a chat gets too long, Claude Code condenses it into a summary (this is called compaction); the band shows at what percentage that happens.
+If you want it to happen earlier, choose a percentage and the band starts it for you. If you choose nothing, Claude Code's own timing applies.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/band-en-dark.png">
+  <img src="docs/band-en-light.png" width="880" alt="The band's three views, one above the other. Detailed: a 5-hour bar at 34% used and a weekly bar at 46% used, each with what is left, the reset time and the forecast at reset; beside them the context at 59% used, split into Messages, Tools and Other, with the last compaction below; under them a table of other platforms. Short: the same bars on one row. Strip: the same answers as one line of text.">
+</picture>
+
+<sub>The band's own layout with sample data; not a screenshot of a real account. The 5-hour row needs <code>gorunum: hepsi</code> (the default shows the weekly window only), and the other platforms need <a href="#optional-other-platforms-through-kadran">Kadran</a>. In the terminal the bars are drawn with line characters.</sub>
 
 ```mermaid
 flowchart LR
     U["Plan usage figures"] --> F["How much you've used<br/>and when you might hit a limit"]
     F --> B["Band above the typing box"]
     C["How much room the chat takes up"] --> B
-    C --> A["Condense the chat<br/>when it reaches the threshold"]
+    C --> A["Condense the chat earlier,<br/>only if you chose a percentage"]
 ```
 
 <p align="center">
-  <a href="#install"><img src="https://img.shields.io/badge/Install-D97757?style=for-the-badge" alt="Install"></a>
   <a href="#reading-the-band"><img src="https://img.shields.io/badge/Read%20the%20band-2b7bb9?style=for-the-badge" alt="Read the band"></a>
   <a href="#how-it-works"><img src="https://img.shields.io/badge/How%20it%20works-555?style=for-the-badge" alt="How it works"></a>
   <a href="#troubleshooting-and-faq"><img src="https://img.shields.io/badge/FAQ-555?style=for-the-badge" alt="FAQ"></a>
 </p>
 
 ---
-
-It is for people who hit a Claude Code limit or a full context in the middle of work and want to
-see it coming. The band shows the **used** share of each window of your plan (weekly, the 5-hour
-window on plans that have one, and per-model weekly counters), forecasts the run-out time at the
-current pace, shows the context fill with its size (200k or 1M), and runs auto-compact. The
-interface is in **English or Turkish** from the same code.
 
 This is a fork of Anant Raghunath's
 [usage-quota](https://github.com/anantraghunath/claude-code-usage-quota-mod) mod (MIT, version
@@ -65,13 +64,12 @@ This is a fork of Anant Raghunath's
 ## Contents
 
 - [Quick start](#install)
-- [What it looks like](#what-it-looks-like)
 - [Reading the band](#reading-the-band)
 - [Features](#features)
 - [How it works](#how-it-works)
+- [Resource use](#resource-use)
 - [Usage: options, `/kota`, views](#usage)
 - [Auto-compact](#auto-compact)
-- [Sharing with Piksel Ofis](#sharing-with-piksel-ofis)
 - [Updating](#updating)
 - [Troubleshooting and FAQ](#troubleshooting-and-faq)
 - [Privacy](#privacy)
@@ -94,108 +92,83 @@ add the marketplace first and install from it:
 /plugin install kota-bandi@claude-usage-band
 ```
 
-Afterwards, run `/reload-plugins` in open chats. The band appears above the prompt box; its
-figures fill in after the first reply.
+Afterwards, run `/reload-plugins` in open chats. The band appears above the prompt box; its figures
+fill in within a few seconds, or after the first reply if the plan could not be asked.
 
-The [Download](https://github.com/yigityildiz0/claude-usage-band/releases/latest/download/claude-usage-band.zip)
-button always points at the zip of the latest release, for an offline copy of the plugin files.
-The marketplace commands above are the supported way to install and update.
+**The band starts in Turkish.** For English, type this once in a chat; the choice is kept:
 
-## What it looks like
-
-A text approximation of the **Detailed** view in the terminal (English interface, a plan without
-a 5-hour window, 1M context). Exact layout, widths and dates depend on the window size and the
-moment; this is not a screenshot.
-
-```text
-● Quota on track until reset   ● Auto-compact  −  75%  +   Compact   ▾ Compact   ─ Strip
-
-Claude
-Weekly    ━━━━━━━━━━━━━━━━━━────────┃──────────────────    41% used
-~58% used at reset · resets Mon 10:00 (3d 4h)
-
-Context 1M                                     23% used · 768k free
-━━━━━━━━━━━━━━━━────────────────────────────────────────────────────
-● Messages                                                     180k
-● Tools                                                         35k
-● Other                                                         17k
+```
+/kota lang en
 ```
 
-The same state in the one-line **Strip** view:
-
-```text
-● Wk 41% used · Context 23% used  ▴ Open                    Auto 75%
-```
+You do not need to download anything. If you only want an offline copy of the files, here is the
+[zip of the latest release](https://github.com/yigityildiz0/claude-usage-band/releases/latest/download/claude-usage-band.zip).
 
 ## Reading the band
 
-Every item, with its English and Turkish text. All strings come from
-[`hooks/dil.ts`](hooks/dil.ts); behaviour from [`hooks/register.tsx`](hooks/register.tsx) and
-[`hooks/tahmin.ts`](hooks/tahmin.ts).
+Two words first. A **window** is one quota period, such as the 5-hour or the weekly limit. The
+**context** is how much of the chat Claude is holding in memory.
 
-| On the band (EN / TR) | Meaning |
+The band's texts are in [`hooks/dil.ts`](hooks/dil.ts), the drawing in [`hooks/ciz/`](hooks/ciz) and
+the forecast in [`hooks/tahmin.ts`](hooks/tahmin.ts).
+
+| On the band | Meaning |
 |---|---|
-| `●` before the headline | Status colour of the window that holds you back first: green, amber or red. |
-| `▲` (strip dot, or before a bar's note) | That window is full or runs out before its reset at this pace. |
-| `Quota on track until reset` / `Kotan sıfırlanmaya kadar rahatça yeter` | No window is at risk before its reset. |
-| `At this pace, weekly limit runs out ~23:12` / `Bu hızla haftalık limit ~23:12 civarı dolar` | Forecast: this window fills before it resets, around that time. |
-| `Weekly 78% used` / `Haftalık %78 doldu` · `nearly out` / `dolmak üzere` | Amber from 75% used, red ("nearly out") from 90%. |
-| `Limit reached · resets …` / `Limite ulaşıldı · açılış …` | The window is full; it opens again at the time shown. |
-| `(est.)` / `(tahmini)` | A rough forecast: too little of the window has been seen yet. |
-| `●` / `○` switch + `Auto-compact` / `Oto. sıkıştır` | Auto-compact for this chat, on or off (a toggle switch in the desktop and mobile apps). |
-| `−  75%  +` | This chat's auto-compact threshold, 15% to 95% in steps of 5. Default 75%. |
-| `Claude 37%` / `Claude %37` | Claude Code's **own** auto-compact threshold, as a share of the model's context window. Shown only while auto-compact is on and the engine's threshold is at or under the band's. The engine then compacts first and the band stands back (no ask, no compaction of its own). If the context passes Claude's threshold by 10 points and Claude still has not compacted, the band takes over at the end of the turn. |
-| `Compact` / `Sıkıştır` (`Compacting…` / `Sıkıştırılıyor…`) | Compacts the chat now. |
-| `▾ Compact` · `▴ Details` · `─ Strip` / `▾ Kısa` · `▴ Ayrıntılı` · `─ Şerit` | Switch view. The choice is shared by all chats. |
-| `Weekly`, `5-hour`, `Weekly · <model>` / `Haftalık`, `5 saat`, `Haftalık · <model>` | One row per shown window. A model's own weekly counter never raises the general warning. |
+| `●` before the headline | Status colour of the window that stops you first: green, amber or red. |
+| `▲` (strip dot, or before a note under a bar) | A real warning: that window is full, or it runs out before its reset and is already amber or red. |
+| `Quota on track until reset` | No window is at risk before its reset. |
+| `At this pace, weekly limit runs out ~23:15` | Forecast: this window fills before it resets, around that time. |
+| `Weekly 78% used` · `nearly out` | Amber from 75% used, red ("nearly out") from 90%. |
+| `Limit reached · resets …` | The window is full; it opens again at the time shown. |
+| `(est.)` | A rough forecast: too little of the window has been seen yet. |
+| `●` / `○` switch + `Auto-compact` | Auto-compact for this chat, on or off (a toggle switch in the desktop and mobile apps). |
+| `Claude 92%` (faded) | No percentage chosen, which is the default: the chat is compacted at Claude Code's **own** threshold and the band starts nothing. Turns amber once the context is past it. |
+| `−  75%  +` | The percentage **you** chose for this chat, 15% to 95% in steps of 5. In the desktop and mobile apps a tick on the context bar marks it too. |
+| `Compact` (`Compacting…`) | Compacts the chat now. |
+| `▾ Short` · `▴ Details` · `─ Strip` | Switch view. The choice is shared by all chats. |
+| `Weekly`, `5-hour`, `Weekly · <model>` | One row per shown window. A model's own weekly counter never raises the general warning. |
 | Underlined row label | The binding window: the one that stops you first (when more than one general window is active). |
-| Bar `━━━━──┃───` | The filled part is the used share; the `┃` tick is where the current pace ends at the reset (shown when at least 1 point ahead). |
-| `41% used` / `%41 doldu` | Used share. 99.6% reads `99%`: never full until 100%. |
-| `~58% used at reset · resets Mon 10:00 (3d 4h)` / `Dönem sonu ~%58 dolu · sıfırlama Pzt 10:00 (3 g 4 sa)` | Where this pace ends the window, and when it resets. |
-| `Runs out ~23:12 · resets …` / `Bitiş ~23:12 · sıfırlama …` | The run-out time under a window that will fill early. |
-| `Starts on next message` / `Sonraki mesajla başlar` | The window has not started yet. |
-| `Context 1M` / `Bağlam 1M` | The model's context window size (`200k`, `1M`). |
-| `23% used · 768k free` / `%23 doldu · 768k boş` | Context fill and the free tokens. Amber from 50%, red from 80%. |
-| `● Messages` `● Tools` `● Other` / `Mesajlar` `Araçlar` `Diğer` | What fills the context. On the bar, Other and the autocompact buffer share one grey run. |
-| `Week 3d 4h` (Compact view) / `Hafta 3g 4sa` | Window name with the time left until its reset. |
-| `% = share used` / `% = dolan kısım` | Legend in the narrowest Compact layout, where the percentages lose their `used` word. |
-| `Wk 41% used · Context 23% used  ▴ Open` / `Hf %41 doldu · Bağlam %23 doldu  ▴ Aç` | The Strip: tightest window and context fill. One click or `Enter` reopens the last view. |
-| `Auto 75%` / `Oto %75` · `Auto Claude 37%` / `Oto Claude %37` | Right side of a wide Strip: the auto-compact threshold, or the engine's when it comes first. |
-| `Context is already at 82% (above 75% threshold). Auto-compact:` `Now` · `After next compact` | Asked when you turn auto-compact on, or change the threshold, while the context is already past it. |
-| `quota unavailable (offline) · data 5m old` · `stale (5m)` / `kota okunamadı … · bayat (5dk)` | The usage service could not be read; the figures shown are old. |
-| `2 bands on` / `2 bant açık` | The original usage-quota mod is loaded too. See [Troubleshooting](#troubleshooting-and-faq). |
-| `Other platforms · used` / `Diğer platformlar · dolu` | Quotas of other AI tools, only when [Kadran](#optional-other-platforms-through-kadran) runs. |
+| Bar `━━━━──┃───` | The filled part is what you have used; the `┃` tick is where the current pace ends at the reset (shown when at least 1 point ahead). |
+| `46% used` | Used share. 99.6% reads `99%`: never full until 100%. |
+| `54% left` | What is left of that window. |
+| `resets Wed 16:00 (3d 7h)` | When the window resets, and how long that is from now. |
+| `~81% used at reset` | Where this pace ends the window. |
+| `Runs out ~23:15` | The run-out time under a window that will fill early. Rounded on purpose, since it is an estimate: to 5 minutes within the hour, 15 minutes within the day, a full hour beyond. |
+| `Starts on next message` | The window has not started yet. |
+| `Context 400k · model 1M` | The size the percentage is measured against: the one Claude Code compacts in. The model's own size is named beside it when it is larger. |
+| `59% used · 131k free` | Context fill, the same scale as Claude Code's own context bar, and the free tokens. Amber from 50%, red from 80%. |
+| `● Messages` `● Tools` `● Other` | What fills the context. The space Claude Code keeps free for compacting is drawn in grey after Other. |
+| `Last compaction 09:00 (Claude) · 367k → 96k · 1 in subagents` | When this chat was last compacted, who started it (Claude, the band, you by hand, or another mod), its size before and after, and how many compactions subagents had of their own. |
+| `Week 3d 7h` (Short view) | Window name with the time left until its reset. |
+| `% = share used` | Legend in the narrowest Short layout, where the percentages lose their `used` word. |
+| `Wk 46% used · 54% left · resets in 3d 7h · on track · Context 59% used  ▴ Open` | The Strip. `on track` becomes `at this pace out ~23:15` when the window will fill early. If another window is shown, it comes before the context. On narrow panels the less important parts drop out first. One click or `Enter` reopens the last view. |
+| `Auto Claude 92%` · `Auto 75%` | Right side of a wide Strip: the percentage at which this chat is compacted. |
+| `Context is already at 82% (above 75% threshold). Auto-compact:` `Now` · `After next compact` | Asked when you choose a percentage, or turn auto-compact on, while the context is already past it. |
+| `quota unavailable (offline) · data 5m old` · `stale (5m)` | The usage service could not be read; the figures shown are old. |
+| `2 bands on` | The original usage-quota mod is loaded too. See [Troubleshooting](#troubleshooting-and-faq). |
+| `Other platforms · used` | Quotas of other AI tools, only when [Kadran](#optional-other-platforms-through-kadran) runs. |
 
 ## Features
 
-- **Used share of every window:** each limit shows what is used (`91% used` / `%91 doldu`); the
-  bar fills to it, and a tick marks where the current pace ends at the reset.
-- **Plan-aware windows:** the plan's shape is read from the usage answer. Plans without a 5-hour
-  window (Ultra) never draw one; a model's own weekly counter gets its own row
-  (`Weekly · <model>`) and never raises the general warning.
-- **Run-out forecast:** when a window is on course to fill before it resets, the band says when
-  (`~23:12`), marked `(est.)` while too little of the window has been seen.
-- **Effective binding window:** the window that holds you back first drives the headline and is
-  underlined in the rows.
-- **Early-exhaustion warning:** one notification per window period, shared by all chats.
-- **Context window:** size (`200k`, `1M`), fill percentage, free tokens, and a split into
-  Messages, Tools and Other.
-- **Compact button and auto-compact:** a **Compact** button (`Compacting…` while it runs) and
-  per-chat automatic compaction, on by default at 75%, adjustable with `−` / `+`.
-- **Views:** Detailed, Compact, a one-line Strip, or Off; shared by all chats.
-- **Which windows (`gorunum`):** weekly only (default), weekly + model counter, every window, or
-  context only.
-- **Offline and rate-limited states** are shown in every view instead of stale numbers.
+- **Three answers:** what is left, when it resets and whether it lasts at this pace. The Detailed view
+  gives them for every window; Short and Strip give them for the window that stops you first, as far
+  as they fit.
+- **Follows your plan:** a window your plan does not have (the 5-hour one on Ultra) is never drawn; a
+  model's own weekly counter gets its own row.
+- **Early warning:** one notification per window period, shared by all chats, when a window will run
+  out well before its reset.
+- **Compaction your way:** one click now, or by itself at an earlier percentage you choose. See
+  [Auto-compact](#auto-compact).
+- **Offline and rate-limited states** are said in every view, beside the last known figures.
 - **One band only:** if the same mod is installed from two marketplaces, one copy draws and the
   other stays silent (`hooks/sahip.ts`).
-- **Resource guard:** shared files are rotated daily, background work slows when the chat is idle,
-  and in-memory sets are capped (`hooks/kaynak.ts`, `tests/kaynak.test.tsx`).
+- **Light when idle:** see [Resource use](#resource-use).
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    U["Usage service<br/>api.anthropic.com/api/oauth/usage<br/>(at most every 2 min, all chats)"] --> P["Plan reading<br/>hooks/plan.ts"]
+    U["Usage service<br/>api.anthropic.com/api/oauth/usage<br/>(when a chat opens, then every 2 min at most)"] --> P["Plan reading<br/>hooks/plan.ts"]
     R["Figures carried by<br/>each Claude reply"] --> P
     S["Session context usage<br/>$.session.usage"] --> C["Context fill<br/>Messages / Tools / Other"]
     P --> L["Learned pace<br/>median of the last 8 windows"]
@@ -205,12 +178,13 @@ flowchart LR
     F --> B["Band above the prompt box"]
     C --> B
     F --> T["Early-exhaustion toast<br/>once per window"]
-    C --> A["Auto-compact<br/>at the chat's threshold"]
+    C --> A["Auto-compact<br/>only at a % you chose"]
 ```
 
 Readings come from the usage service and from what each reply already carries; the forecast
-blends this window's pace with your usual one. The context fill drives the band's context row and
-the auto-compact runner. Kadran is optional and only refines the pace (dashed line).
+blends this window's pace with your usual one. The context fill drives the band's context row and,
+if you chose a percentage, the earlier compaction. Kadran is optional and only refines the pace
+(dashed line).
 
 <details>
 <summary><b>How the forecast is calculated</b> (step by step)</summary>
@@ -226,19 +200,22 @@ All of it lives in `hooks/tahmin.ts` as pure functions of a reading, the time an
    half once a quarter of the window has passed:
    `rate = weight × own + (1 − weight) × typical / window`.
 4. **Kadran's pace (optional).** When Kadran holds a forecast for the same window (reset within 10
-   minutes), its EWMA pace is used instead, if it is not faster than the window allows (100%/h for
+   minutes of this one's), its EWMA pace is used instead, if it is not faster than the window allows (100%/h for
    5 hours, 20%/h for weekly). For windows of a day or more only a verified (`hazir`) forecast
    counts, capped at 4 × (used + 1) / elapsed, so one short burst is not read as the pace of the
    whole week.
 5. **Run-out time.** `projected = used + rate × remaining` and
    `runOutAt = now + (100 − used) / rate`. The window "runs out" only if `projected` reaches 100% at
-   least one minute before the reset.
+   least one minute before the reset. The clock shown is rounded, so it does not change at every
+   reading.
 6. **Rough or firm.** A forecast is marked `(est.)` while fewer than 3 whole percent have been used
    since the window opened, before a quarter of the window, or before half of it while no past
    window is learned.
 7. **Colour.** Used ≥ 75% is amber, ≥ 90% red. A firm run-out raises it to amber from 30% used and
-   red from 85%; a rough one to amber from 60%. A window opens green whatever the pace.
-8. **Binding window.** A full window first (the one that opens last), else the one that runs out
+   red from 85%; a rough one to amber from 60%. A window opens green whatever the pace. The dot
+   before the headline is stricter: a firm run-out makes it at least amber even below 30%, while the
+   bar stays green.
+8. **Binding window.** A full window first (the one that reopens last), else the one that runs out
    first, else the one with the most used (weekly on a tie). Per-model counters never bind.
 9. **Early warning.** A toast fires when a firm forecast runs out at least 15 minutes before the
    reset with at least 30% used, holds for 90 seconds, and (when Kadran gives a range) even its low
@@ -246,9 +223,59 @@ All of it lives in `hooks/tahmin.ts` as pure functions of a reading, the time an
 
 </details>
 
+## Resource use
+
+The band runs on one 5-second timer. Most of its jobs run less often once a chat has been idle for
+2 minutes: 2 times less often, then 4 times after 10 minutes and 8 times after an hour. A reply, a
+measurement or a command brings the normal pace back.
+
+| In one idle minute | 0.10.6 | 0.11.0 |
+|---|---|---|
+| Timer wake-ups | 81 | 12 |
+| Context counts | 22 | 1 |
+| File reads | 194 | 10 to 12 |
+
+How it was measured: a test ([`tests/basarim.test.tsx`](tests/basarim.test.tsx)) opens a simulated
+chat, leaves it idle for a minute and counts what the band does; 0.10.6 was counted the same way.
+These are numbers of calls, not processor or memory figures.
+
+<details>
+<summary><b>How often each thing happens</b></summary>
+
+| What | How often |
+|---|---|
+| Reading what Claude Code already holds (context, limits) | every 5 s |
+| Context breakdown | when the total changes, otherwise once a minute (every 5 minutes after 10 idle minutes) |
+| Asking the usage service | at most every 2 minutes, all chats together; also when a chat opens or reloads (unless asked in the last 20 s) and when the band is turned back on (unless asked in the last 5 s) |
+| Exact count of tools and memory files | when they change by more than 2%, otherwise every 12 hours; one chat counts for all, and never while the view is the Strip or Off |
+| Kadran, if it runs | every 10 s |
+| Forecast file | at most every 30 s when it changes, otherwise every 2 minutes |
+| Cleanup of old files | once a day |
+
+Cleanup removes old chat settings and leftovers of earlier versions. The open chat's own settings are
+always kept. In the fallback folder, used only while the settings store is broken, files older than 90
+days or beyond the newest 100 go. Deleting files needs `node` on the computer; without it they stay.
+The band redraws only when something you can see has changed.
+
+</details>
+
 ## Usage
 
 ### Plugin options
+
+To change an option, type this in a chat and follow the prompts:
+
+```
+/plugin configure kota-bandi@claude-usage-band
+```
+
+Or set it in a terminal (not in the chat), for example to see every window, the 5-hour one included:
+
+```
+claude plugin install kota-bandi@claude-usage-band --config gorunum=hepsi
+```
+
+Then run `/reload-plugins` in open chats.
 
 | Option | Values | Default |
 |---|---|---|
@@ -261,9 +288,9 @@ The context fill is always shown. Forecasts and warnings follow the windows that
 
 | Command | Effect |
 |---|---|
-| `/kota` | Turns the band on or off (persistent); auto-compact keeps running while off |
+| `/kota` | Turns the band on or off (persistent); a percentage you chose keeps working while it is off |
 | `/kota detailed` (`ayrıntılı`, `detaylı`) | Detailed view |
-| `/kota compact` (`kısa`, `short`) | Compact view |
+| `/kota short` (`kısa`) | Short view |
 | `/kota strip` (`şerit`, `mini`; legacy `gizli`, `hide`) | One-line strip |
 | `/kota off` (`kapat`) / `/kota on` (`aç`, `show`) | Hide or show the band |
 | `/kota dil en` · `/kota dil tr` · `/kota dil otomatik` | Switch language live (also `/kota lang en\|tr\|auto`); kept and synced across chats |
@@ -272,176 +299,144 @@ The context fill is always shown. Forecasts and warnings follow the windows that
 
 | View | What it shows |
 |---|---|
-| **Detailed** (`detayli`) | Headline, controls, one bar per shown window with run-out and reset notes, the context breakdown, and the other-platform table when Kadran runs |
-| **Compact** (`kisa`) | One-line headline, controls and labelled bars on 1, 2 or 3 rows depending on width |
-| **Strip** (`serit`) | A single clickable, keyboard-focusable row: status dot, tightest window and context fill (`Auto 75%` on the right when wide). One click or `Enter` returns to the last open view |
+| **Detailed** (`detayli`) | Headline, controls, one bar per shown window with the three answers under it, the context breakdown and the last compaction, and the other-platform table when Kadran runs |
+| **Short** (`kisa`) | One-line headline, controls and labelled bars: on one row, on two, or each on its own row, depending on width |
+| **Strip** (`serit`) | A single clickable, keyboard-focusable row: the three answers for the window that stops you first, then the other window if one is shown, then the context fill, as far as they fit. One click or `Enter` returns to the last open view |
 | **Off** | Nothing above the prompt box |
 
 ```mermaid
 stateDiagram-v2
     [*] --> Detailed
-    Detailed --> Compact: ▾ Compact or /kota compact
-    Compact --> Detailed: ▴ Details or /kota detailed
+    Detailed --> Short: ▾ Short or /kota short
+    Short --> Detailed: ▴ Details or /kota detailed
     Detailed --> Strip: ─ Strip or /kota strip
-    Compact --> Strip: ─ Strip or /kota strip
+    Short --> Strip: ─ Strip or /kota strip
     Strip --> Detailed: click or Enter, if Detailed was last
-    Strip --> Compact: click or Enter, if Compact was last
+    Strip --> Short: click or Enter, if Short was last
 ```
 
 Off is a separate switch (`/kota`, `/kota off`, `/kota on`); turning the band back on restores
 the last view. Every view lays out from 20 columns up without overlapping or clipped numbers.
 When the height (`maxRows`) is tight, the other-platform table folds into one summary line before
-the detailed view gives way to the compact one. Breakpoints:
+the Detailed view gives way to the Short one. Breakpoints:
 [docs/tasarim.md](docs/tasarim.md) (Turkish).
-
-<details>
-<summary><b>Release zips per view</b> (for maintainers)</summary>
-
-`python scripts/paketle.py` builds one zip per `gorunum` value with that value as the default
-(`dist/kota-bandi-<gorunum>-<version>.zip`; `dist/` is not committed). `python scripts/paketle.py
-hepsi` builds that view only.
-
-</details>
 
 ## Auto-compact
 
-Each chat has its own setting: on by default at 75%, from 15% to 95% in 5-point steps.
+Compaction replaces the older part of a long chat with a summary, so the chat can go on. Claude Code
+does this by itself. The band leaves that alone unless you ask for an earlier point.
+
+| Your choice | What happens | The band shows |
+|---|---|---|
+| Nothing (default) | Claude Code compacts at its own threshold; the band starts nothing | `Claude 92%`, faded |
+| A lower percentage, with `−` | Once the context reaches it and no reply is running, the band says so and compacts | `75%` |
+| `+` back up to Claude's threshold | Claude's own threshold applies again | `Claude 92%`, faded |
+| Auto-compact switched off | The band never starts one; Claude Code still compacts at its own threshold | `Claude 92%`, without `−` and `+` |
+
+The numbers are examples. The choice belongs to one chat, moves in steps of 5 from 15% to 95%, and
+the smaller of the two percentages always wins. If Claude Code's own auto-compact is off, there is no
+threshold to follow, so the band compacts at 75% unless you choose another percentage or switch it
+off.
 
 ```mermaid
 flowchart TD
-    A["Context % read<br/>(every reply and look)"] --> B{"Auto-compact on<br/>with a threshold?"}
-    B -- "no" --> Z["Nothing"]
-    B -- "yes" --> C{"Context % below<br/>the threshold?"}
-    C -- "yes" --> D["Clear a stuck hold, if any"]
-    C -- "no" --> W{"Engine's threshold at or under<br/>the band's %?"}
-    W -- "yes" --> X["Band stands back: no ask, no compaction;<br/>it shows 'engine N%'"]
-    W -- "no" --> E{"Waiting for an answer, stuck, reply running,<br/>compacting, or compacted in the last 3 min?"}
-    E -- "yes" --> Z
-    E -- "no" --> F["Toast, then after 1 s:<br/>compact through the session"]
-    F --> G{"A reply started meanwhile?"}
-    G -- "yes" --> H["Postpone: the end of the turn<br/>checks again"]
-    G -- "no" --> I{"Compaction started?"}
-    I -- "refused" --> J["Retry every 2 s, switching between<br/>direct compaction and typed /compact<br/>(up to 6 tries)"]
-    J -- "all refused" --> K["Hold as stuck and say so"]
-    J -- "started" --> L["Re-read the context %"]
-    I -- "started" --> L
-    L --> M{"Still at or above the threshold?"}
-    M -- "yes" --> N["Say so once and stay held"]
-    M -- "no" --> O["Release the hold"]
+    A["Context % read"] --> B{"Did you choose a %<br/>below Claude's?"}
+    B -- "no" --> C["Claude Code compacts<br/>at its own threshold"]
+    B -- "yes" --> D{"Has the context<br/>reached your %?"}
+    D -- "no" --> E["Nothing"]
+    D -- "yes" --> F["The band compacts<br/>once no reply is running"]
 ```
 
-Turning auto-compact on, or changing the threshold, while the context is already past it does
-not compact at once: the band asks with its own buttons (compact now, or wait for the next
-compaction). The desktop app has no direct compaction, so there the band types `/compact`; which
-way works is learnt from a compaction that started, never from one refusal
-(`hooks/register.tsx`).
+If the context is **already** past the percentage at the moment you choose it, or switch auto-compact
+on, the band asks first: `Now` or `After next compact`. No answer for a minute counts as `Now`.
+
+**One scale.** Claude Code may compact in a smaller context window than the model offers, for example 400k
+on a 1M model. Every context percentage on the band is a share of that smaller window, so it matches
+Claude Code's own context bar.
+
+**Subagents** have their own context, and Claude Code compacts it by itself. The band only counts
+those compactions; it never starts or changes them.
 
 > [!TIP]
-> **Recommended setup:** set `autoCompactWindow` in `settings.json` (for example `400000`: a 1M
-> window then compacts at about 37%) and leave `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` unset. The band
-> then shows `Claude 37%` and lets the engine compact. Without `autoCompactWindow`, keep
-> `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` above 95 (for example `97`) or unset, so the band's threshold
-> acts first.
+> **To move Claude's own threshold,** set `autoCompactWindow` in `settings.json` (for example
+> `400000`). The band picks the new value up by itself. This is usually better than choosing an early
+> percentage: Claude Code tends to prepare its summary ahead of time, while a compaction started by
+> the band or by you writes it on the spot and the chat waits. In one long session we looked at, the
+> 17 automatic ones took a median of 40 ms and the single manual one 69 s.
 
 <details>
-<summary><b>The band and Claude Code's own compaction</b></summary>
+<summary><b>Percentages chosen before 0.11.0</b></summary>
 
-Claude Code's own compaction is independent of mods, and it runs mid-turn too (the band waits for
-the turn to end). The engine goes first: when its threshold is at or under the band's %, the band
-stands back (no ask, no compaction) and shows the engine's threshold instead (`Claude 37%`
-beside the stepper, `Auto Claude 37%` in the strip). The engine's threshold is measured over the
-model's own window, so `autoCompactWindow` does not inflate the context %.
+Up to 0.10.6 the percentage was a share of the model's window. The first time a chat is read, a
+percentage you chose is converted once to the same number of tokens in the new scale: 30% of 1M is
+300k, which becomes 69% of a 433k window. If the result is at or above Claude's own threshold, Claude's
+applies. The old default of 75% was not a choice, so those chats now follow Claude.
+
+This includes chats where you only pressed the auto-compact switch. If you had picked exactly 75% by
+hand in an older version, choose it again with `−` and `+`: the old record does not say who set it.
 
 </details>
 
 <details>
-<summary><b>Holds that stop repeated compactions</b></summary>
+<summary><b>Backup, retries and waiting times</b></summary>
 
-- An ask left unanswered for a minute counts as "now".
-- A "stuck" hold (the compaction was refused, or the context is still past the %) is tried again
-  when a turn ends 5 minutes later.
-- After any compaction (the band's, the engine's or a person's) the band waits 3 minutes, and for
-  the next reply's %, so a stale % never fires a second one.
-
-</details>
-
-## Sharing with Piksel Ofis
-
-[Claude Pixel Office](https://github.com/yigityildiz0/claude-pixel-office) (`piksel-ofis`) also
-offers auto-compact and shows the plan's pace. The two mods share one folder,
-`~/.claude/plugins/data/claude-auto-compact/`, so a chat has one setting, one runner and one
-forecast.
-
-```mermaid
-flowchart LR
-    subgraph KB["kota-bandi"]
-        F["Forecast"]
-        S["Auto-compact<br/>setting"]
-        H["Heartbeat<br/>every 5 s"]
-    end
-    subgraph D["plugins/data/claude-auto-compact/"]
-        T["kota-tahmin.json<br/>(account-wide)"]
-        C["chat-id.json<br/>isOn, at, t"]
-        A["kota-bandi.chat-id.alive"]
-    end
-    subgraph PO["piksel-ofis"]
-        P["Same pace for<br/>the same window"]
-        Q["Threshold control<br/>in its pane"]
-        R["Leaves compaction to the band<br/>while the beat is under 20 s old"]
-    end
-    F -- "at most every 30 s,<br/>or on a change" --> T --> P
-    S <--> C <--> Q
-    H --> A --> R
-```
-
-<details>
-<summary><b>Shared file format</b></summary>
-
-| File | Written by | Content |
-|---|---|---|
-| `kota-tahmin.json` | the band | `{ at, list: [{ kind, percent, resetsAt, status, projected, runOutAt }] }` for every window with a reset (`status` is `ok` or `out`; `runOutAt` is 0 when none). Last writer wins: one account. |
-| `<chat>.json` | either mod | `isOn`, `at`, and `t` (time of a press, 0 for a default). A change in either mod reaches the other within about 3 seconds. |
-| `kota-bandi.<chat>.alive` | the band | Timestamp, rewritten every 5 s while armed (also in the Strip and Off views; not while the band asks, or is stuck because no compaction would start). Per chat, so a chat without the band still gets its compaction. |
-
-The folder is swept once a day: beat files older than a day or beyond the newest 60, and chat
-settings older than 30 days or beyond the newest 100 (never the open chat's own file).
-`hooks/shared.ts` defines this format and is kept identical in both mods.
+- **Backup:** if the context goes 10 points past Claude's threshold and nothing has compacted it, the
+  band compacts at the end of the turn and says "Claude is late". It does not do this when
+  auto-compact is switched off.
+- **Never during a reply.** Claude Code can compact in the middle of a turn; the band waits for the end.
+- **Retries:** a refused compaction is tried up to 6 times, 2 seconds apart, switching between direct
+  compaction and typing `/compact` (the desktop app has no direct one). After that the band says so
+  and stops. It tries again when a turn ends at least 5 minutes later, or once the context has dropped
+  below the percentage and passes it again.
+- **After any compaction,** whoever started it, the band waits 3 minutes and for the next reply's
+  figures, so an old percentage never starts a second one.
+- **`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`** lowers Claude's threshold. The figure the band shows for it is
+  an approximation from measurements.
 
 </details>
 
 ## Updating
+
+Tell your AI assistant **“update”**: the copy you downloaded carries [UPDATE.md](UPDATE.md), which gives it the repository, your version and the safe steps.
 
 ```
 /plugin marketplace update claude-usage-band
 /plugin update kota-bandi@claude-usage-band
 ```
 
-Then run `/reload-plugins` in open chats. Settings carry over: the stored `gizli` view becomes the
-Strip, and old default thresholds (40%, 80%) move to 75% once; thresholds set by hand are kept.
-See [CHANGELOG.md](CHANGELOG.md).
+Then run `/reload-plugins` in open chats. Settings carry over, and percentages chosen in an earlier
+version are [converted once](#auto-compact). See [CHANGELOG.md](CHANGELOG.md).
+
+If you also use [Claude Pixel Office](https://github.com/yigityildiz0/claude-pixel-office)
+(`piksel-ofis`) 2.5.3 or older, turn off **Auto-compact** in its Settings tab: that version can still
+start a compaction at its own threshold. The next version of the office no longer does.
 
 ## Troubleshooting and FAQ
 
 | Symptom | What to check |
 |---|---|
 | No band after install | Run `/reload-plugins` in the open chat. The one-line install needs Claude Code 2.1.275 or later. |
-| The band vanished | `/kota` toggles it; run `/kota` or `/kota strip`. |
+| The band vanished | It was probably switched off: type `/kota on`. |
 | Wrong language | Set the `dil` option or run `/kota dil en` / `/kota dil tr`. |
-| No 5-hour row | The default `gorunum` is `hafta` (weekly only); use `hepsi`. Plans without a 5-hour window never show one. |
-| Two bands, or `2 bands on` | The original `usage-quota` mod is also loaded: `claude plugin uninstall usage-quota@claude-code-usage-quota-mod`, then `/reload-plugins`. The band never changes that mod's settings; on first install it copies its auto-compact settings and learned pace once. |
-| The band says 37% but Claude's bar says 62% | Claude reads its bar against its compaction window (597k under `auto`), the band against the model's (1M). Where they differ the band adds `in Claude 62%` beside the window size; the band's Auto % stays in % of the model's window. To make the two equal, set the compaction window to the model's (the app's Auto-compact selector, or `autoCompactWindow` in `settings.json`). |
-| Numbers greyed or marked old | The usage service could not be read (offline, timeout, 429). The band backs off 2, 5, then 15 minutes, or what the service asks. |
+| No 5-hour row | The default `gorunum` is `hafta` (weekly only); set it to `hepsi` ([how](#plugin-options)). Plans without a 5-hour window never show one. |
+| Two bands, or `2 bands on` | The original `usage-quota` mod is also loaded. In a terminal: `claude plugin uninstall usage-quota@claude-code-usage-quota-mod`, then `/reload-plugins`. The band never changes that mod's settings; on first install it copies its auto-compact settings and learned pace once. |
+| The context % went up after updating to 0.11.0 | It is now measured against the window Claude Code compacts in, like Claude Code's own bar, instead of the model's full window. The chat did not grow. |
+| Figures marked old | The usage service could not be read (offline, timeout, 429). The band backs off 2, 5, then 15 minutes, or what the service asks. |
 | Settings not remembered | See [If the settings store is corrupted](#if-the-settings-store-is-corrupted) below. |
-| Auto-compact never fires | The engine may compact first (the band then shows `engine N%`; see the [recommended setup](#auto-compact)), or a "stuck" hold is on after failed tries: press **Compact** once. |
-| No other-platform table | Kadran is optional and must be running. |
+| The band never compacts by itself | That is the default: `Claude 92%` means Claude Code does it. Choose a lower percentage with `−` to have it earlier. If you did and nothing happens, a series of attempts may have been refused: press **Compact** once. |
+| No other-platform table, or its rows are greyed | Kadran is optional and must be running. Grey rows mean Kadran has gone quiet or that platform's figures are old. |
 
 <a name="if-the-settings-store-is-corrupted"></a>
 <details>
 <summary><b>If the settings store is corrupted</b></summary>
 
-The engine's store (`~/.claude/plugins/store/kota-bandi_*.json`) may be damaged. The band detects
-it at startup, keeps each key in its own file under `~/.claude/plugins/data/kota-bandi/depo/`,
-retries every 5 minutes and moves the values back once the store works again.
+If the engine's store (`~/.claude/plugins/store/kota-bandi_*.json`) is filled with NUL bytes or cut half
+way, the band repairs it: it sets the broken file aside under `~/.claude/plugins/data/kota-bandi/bozuk/`,
+writes a valid store, restores your settings from the fallback files and tells you once. With several
+chats open, only one of them repairs it.
+
+If the repair fails, the band keeps working: each setting stays in its own file under
+`~/.claude/plugins/data/kota-bandi/depo/`, and it tries again every minute.
 
 To repair by hand:
 
@@ -452,29 +447,11 @@ To repair by hand:
 </details>
 
 <details>
-<summary><b>Why does the band show <code>Claude 37%</code> instead of my threshold?</b></summary>
-
-Claude Code compacts on its own at its own threshold. When that threshold is at or under yours,
-the engine would compact first anyway, so the band does not ask or compact and shows the engine's
-threshold as a share of the model's context window. Raise `autoCompactWindow`, or lower the band's
-threshold below the engine's, if you want the band to act.
-
-</details>
-
-<details>
-<summary><b>Does it work without a 5-hour window, or on the Ultra plan?</b></summary>
-
-Yes. The plan's shape is read from the usage answer; windows the plan does not have are never
-drawn. Plan names are never shown.
-
-</details>
-
-<details>
 <summary><b>Does it slow Claude Code down or call a model?</b></summary>
 
-It makes no model calls. The usage service is asked at most once every 2 minutes across all
-chats, background jobs run less often while the chat is idle, and in-memory sets are capped
-(`hooks/kaynak.ts`).
+It makes no model calls, except that compacting a chat, whoever starts it, has Claude Code write a
+summary. The band runs on one 5-second timer and slows down while a chat is idle; the counts are
+under [Resource use](#resource-use).
 
 </details>
 
@@ -483,18 +460,21 @@ chats, background jobs run less often while the chat is idle, and in-memory sets
 <details open>
 <summary><b>What the band reads, sends and stores</b></summary>
 
-- **No model calls, no telemetry.**
+- **No model calls of its own, no telemetry.** Compacting a chat has Claude Code write the summary.
 - **Network:** `api.anthropic.com/api/oauth/usage` (the data of the app's own "Plan usage limits"
-  panel), at most once every 2 minutes across all chats, through the session's own credential,
-  which the mod never sees. `127.0.0.1` only if Kadran runs. Both hosts are declared in
-  `plugin.json` (`network.hosts`).
+  panel), through the session's own credential, which the mod never sees. All chats together ask at
+  most every 2 minutes, plus once when a chat opens or reloads (unless asked in the last 20 seconds)
+  and when the band is turned back on (unless asked in the last 5). `127.0.0.1` only if Kadran runs. Both hosts are declared in
+  `plugin.json` (`network.hosts`). The exact context count goes through Claude Code itself, as
+  `/context` does: one token-count request per tool and memory file, which uses no tokens.
 - **Kadran token:** read from Kadran's `baglanti.json` (`KADRAN_DIZINI`, `CETVEL_DIZINI`, then
   `%LOCALAPPDATA%\Kadran`, then `%LOCALAPPDATA%\Cetvel`), kept in memory only, never logged, drawn
   or stored. The address is always `http://127.0.0.1:<port>`. The band sends Kadran a hash of the
   chat id, never the id.
 - **Files written:** the engine store under `~/.claude/plugins/store/`, the fallback folder
-  `~/.claude/plugins/data/kota-bandi/` (including the usage answer's key names and types, never
-  values or tokens), and the shared folder above.
+  `~/.claude/plugins/data/kota-bandi/` (including the usage answer's key names, their types
+  and the kinds of limit it lists, never your figures or tokens), and `~/.claude/plugins/data/claude-auto-compact/kota-tahmin.json`, the forecast,
+  so that Claude Pixel Office can show the same one.
 - **Plan names are never shown.**
 
 </details>
@@ -517,13 +497,15 @@ the section, and drops it after 10 minutes.
 
 ## Related projects
 
-- [Claude Pixel Office](https://github.com/yigityildiz0/claude-pixel-office): shares the
-  auto-compact setting and the forecast with this band.
+- [Claude Pixel Office](https://github.com/yigityildiz0/claude-pixel-office): reads
+  this band's forecast, so both show the same pace.
 - [Kadran](https://github.com/yigityildiz0/kadran): optional local usage service for other
   platforms.
 - [usage-quota](https://github.com/anantraghunath/claude-code-usage-quota-mod): the original mod.
 
 ## Uninstall
+
+In a terminal (not in the chat):
 
 ```
 claude plugin uninstall kota-bandi@claude-usage-band
@@ -534,8 +516,8 @@ Then run `/reload-plugins` in open chats.
 <details>
 <summary><b>Removing leftover files</b></summary>
 
-`~/.claude/plugins/data/kota-bandi/` can be removed by hand. Keep
-`~/.claude/plugins/data/claude-auto-compact/` if Piksel Ofis still uses it.
+`~/.claude/plugins/data/kota-bandi/` can be removed by hand, and so can
+`~/.claude/plugins/data/claude-auto-compact/` if you do not use Claude Pixel Office.
 
 </details>
 
@@ -548,6 +530,15 @@ claude plugin validate --strict .
 claude plugin test .
 ```
 
+<details>
+<summary><b>Release zips per view</b> (for maintainers)</summary>
+
+`python scripts/paketle.py` builds one zip per `gorunum` value with that value as the default
+(`dist/kota-bandi-<gorunum>-<version>.zip`; `dist/` is not committed). `python scripts/paketle.py
+hepsi` builds that view only.
+
+</details>
+
 ## License
 
 MIT. Copyright (c) 2026 Anant Raghunath and Yiğit Yıldız. See [LICENSE](LICENSE).
@@ -559,7 +550,7 @@ MIT. Copyright (c) 2026 Anant Raghunath and Yiğit Yıldız. See [LICENSE](LICEN
 <h1 align="center">Kota Bandı <sub>(claude-usage-band)</sub></h1>
 
 <p align="center">
-  Planınızın ne kadarının dolduğunu, ne zaman biteceğini ve bağlamın doluluğunu istem kutusunun hemen üstünde gösteren bir Claude Code eklentisi. Sohbet taşmadan önce sıkıştırır.
+  Planınızda ne kadar hak kaldığını, ne zaman yenileneceğini, bu hızla yetip yetmeyeceğini ve sohbetin ne kadar dolduğunu mesaj kutusunun hemen üstünde gösteren bir Claude Code eklentisi.
 </p>
 
 <p align="center">
@@ -573,26 +564,31 @@ MIT. Copyright (c) 2026 Anant Raghunath and Yiğit Yıldız. See [LICENSE](LICEN
 <p align="center"><a href="#english">English</a> | <b>Türkçe</b></p>
 
 <p align="center">
-  <a href="https://github.com/yigityildiz0/claude-usage-band/releases/latest/download/claude-usage-band.zip"><img src="https://img.shields.io/badge/%C4%B0ndir-son%20s%C3%BCr%C3%BCm%20zip-2ea44f?style=for-the-badge&logo=github" alt="Son sürümün zip dosyasını indir"></a>
   <a href="#kurulum"><img src="https://img.shields.io/badge/Kur-Claude%20Code'a-D97757?style=for-the-badge" alt="Claude Code'a kur"></a>
   <a href="https://github.com/yigityildiz0/claude-usage-band/releases"><img src="https://img.shields.io/badge/S%C3%BCr%C3%BCmler-t%C3%BCm%C3%BC-555?style=for-the-badge" alt="Tüm sürümler"></a>
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/De%C4%9Fi%C5%9Fiklik%20g%C3%BCnl%C3%BC%C4%9F%C3%BC-yenilikler-555?style=for-the-badge" alt="Değişiklik günlüğü"></a>
 </p>
 
-Kota Bandı, Claude Code'da kotanın ne kadarını kullandığını yazı kutusunun hemen üstünde gösteren bir eklenti.
-Bu hızla kota yenilenmeden dolacaksa ne zaman dolacağını tahmin eder.
-Sohbette ne kadar yer kaldığını da gösterir. Doluluk ayarladığınız eşiğe ulaşınca sohbeti otomatik olarak kısaltır.
+Kota Bandı, mesaj kutusunun (yazı yazdığınız alanın) hemen üstüne tek bir bant yerleştiren bir Claude Code eklentisidir. Üç soruyu yanıtlar: Ne kadar hakkınız kaldı, ne zaman yenileniyor, bu hızla yeter mi?
+Sohbetin ne kadar dolduğunu da gösterir. Sohbet çok uzayınca Claude Code eski bölümü özetleyip yer açar (buna sıkıştırma denir); bunun yüzde kaçta olacağı bantta yazar.
+Daha erken olsun isterseniz bir yüzde seçersiniz, sıkıştırmayı o noktada bant başlatır. Hiçbir şey seçmezseniz Claude Code'un kendi zamanlaması geçerlidir.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/band-tr-dark.png">
+  <img src="docs/band-tr-light.png" width="880" alt="Bandın üç görünümü alt alta. Ayrıntılı: %34 dolu 5 saat çubuğu ile %46 dolu haftalık çubuk; her birinin altında kalan hak, sıfırlama saati ve dönem sonu tahmini. Yanında %59 dolu bağlam; Mesajlar, Araçlar ve Diğer olarak ayrılmış, altında son sıkıştırma. En altta diğer platformlar tablosu. Kısa: aynı çubuklar tek satırda. Şerit: aynı yanıtlar tek satır yazıyla.">
+</picture>
+
+<sub>Bandın kendi yerleşimi, örnek verilerle; gerçek bir hesabın ekran görüntüsü değildir. 5 saat satırı <code>gorunum: hepsi</code> ister (varsayılan yalnız haftalık pencereyi gösterir), diğer platformlar için de <a href="#kadran">Kadran</a> gerekir. Terminalde çubuklar çizgi karakterleriyle çizilir.</sub>
 
 ```mermaid
 flowchart LR
-    U["Kota kullanım verileri"] --> F["Kullanılan kota<br/>ve tahmini dolma saati"]
-    F --> B["Yazı kutusunun üstündeki bant"]
+    U["Planın kullanım verileri"] --> F["Kullanılan ve kalan hak,<br/>tahmini dolma saati"]
+    F --> B["Mesaj kutusunun üstündeki bant"]
     C["Sohbetin ne kadar yer kapladığı"] --> B
-    C --> A["Eşiğe ulaşınca<br/>sohbeti kısalt"]
+    C --> A["Yalnız siz bir yüzde seçtiyseniz<br/>sohbeti daha erken sıkıştır"]
 ```
 
 <p align="center">
-  <a href="#kurulum"><img src="https://img.shields.io/badge/Kurulum-D97757?style=for-the-badge" alt="Kurulum"></a>
   <a href="#bandı-okumak"><img src="https://img.shields.io/badge/Band%C4%B1%20okumak-2b7bb9?style=for-the-badge" alt="Bandı okumak"></a>
   <a href="#nasıl-çalışır"><img src="https://img.shields.io/badge/Nas%C4%B1l%20%C3%A7al%C4%B1%C5%9F%C4%B1r-555?style=for-the-badge" alt="Nasıl çalışır"></a>
   <a href="#sorun-giderme-ve-sss"><img src="https://img.shields.io/badge/S%C4%B1k%20sorulanlar-555?style=for-the-badge" alt="Sık sorulanlar"></a>
@@ -600,29 +596,23 @@ flowchart LR
 
 ---
 
-İş ortasında Claude Code limitine ya da dolu bağlama takılan ve bunu önceden görmek isteyenler
-için. Bant planınızdaki her pencerenin **dolan** payını gösterir (haftalık, planında varsa 5
-saatlik pencere ve model başına haftalık sayaçlar), bu hızla bitiş saatini tahmin eder, bağlam
-doluluğunu boyutuyla (200k ya da 1M) gösterir ve otomatik sıkıştırmayı yürütür. Arayüz aynı
-koddan **Türkçe veya İngilizce** çalışır.
-
 Anant Raghunath'ın [usage-quota](https://github.com/anantraghunath/claude-code-usage-quota-mod)
 modunun (MIT, sürüm 0.1.6) çatalıdır. Özgün lisans `LICENSE` dosyasında korunur.
 
 > [!NOTE]
-> **Uyumluluk:** yeni modeller ya da Claude Code güncellemeleri kullanım servisinin döndürdüğünü
-> veya istem alanının düzenini değiştirebilir. Bir şey bozulursa lütfen issue açın.
+> **Uyumluluk:** Yeni modeller ya da Claude Code güncellemeleri, kullanım servisinin verdiği yanıtı
+> veya mesaj kutusu çevresinin düzenini değiştirebilir. Bir şey bozulursa GitHub'da hata kaydı
+> (issue) açın.
 
 ## İçindekiler
 
 - [Hızlı başlangıç](#kurulum)
-- [Nasıl görünür](#nasıl-görünür)
 - [Bandı okumak](#bandı-okumak)
 - [Özellikler](#özellikler)
 - [Nasıl çalışır](#nasıl-çalışır)
+- [Kaynak kullanımı](#kaynak-kullanımı)
 - [Kullanım: seçenekler, `/kota`, görünümler](#kullanım)
 - [Otomatik sıkıştırma](#otomatik-sıkıştırma)
-- [Piksel Ofis ile paylaşım](#piksel-ofis-ile-paylaşım)
 - [Güncelleme](#güncelleme)
 - [Sorun giderme ve SSS](#sorun-giderme-ve-sss)
 - [Gizlilik](#gizlilik)
@@ -645,151 +635,123 @@ oradan kurun:
 /plugin install kota-bandi@claude-usage-band
 ```
 
-Ardından açık sohbetlerde `/reload-plugins` çalıştırın. Bant istem kutusunun üstünde belirir;
-değerler ilk yanıttan sonra dolar.
+Ardından açık sohbetlerde `/reload-plugins` çalıştırın. Bant mesaj kutusunun üstünde belirir.
+Değerler birkaç saniye içinde, plan sorgulanamadıysa ilk yanıttan sonra dolar. Bant Türkçe açılır.
 
-[İndir](https://github.com/yigityildiz0/claude-usage-band/releases/latest/download/claude-usage-band.zip)
-düğmesi her zaman son sürümün zip dosyasına gider; eklenti dosyalarının çevrimdışı kopyası içindir.
-Kurulum ve güncelleme için desteklenen yol yukarıdaki pazar komutlarıdır.
-
-## Nasıl görünür
-
-Terminalde **Ayrıntılı** görünümün metinle yaklaşık bir çizimi (Türkçe arayüz, 5 saatlik
-penceresi olmayan bir plan, 1M bağlam). Gerçek yerleşim, genişlik ve tarihler pencere boyutuna ve
-o ana göre değişir; bu bir ekran görüntüsü değildir.
-
-```text
-● Kotan sıfırlanmaya kadar rahatça yeter   ● Oto. sıkıştır  −  %75  +   Sıkıştır   ▾ Kısa   ─ Şerit
-
-Claude
-Haftalık  ━━━━━━━━━━━━━━━━━━────────┃──────────────────    %41 doldu
-Dönem sonu ~%58 dolu · sıfırlama Pzt 10:00 (3 g 4 sa)
-
-Bağlam 1M                                      %23 doldu · 768k boş
-━━━━━━━━━━━━━━━━────────────────────────────────────────────────────
-● Mesajlar                                                     180k
-● Araçlar                                                       35k
-● Diğer                                                         17k
-```
-
-Aynı durum tek satırlık **Şerit** görünümünde:
-
-```text
-● Hf %41 doldu · Bağlam %23 doldu  ▴ Aç                       Oto %75
-```
+Kurulum için dosya indirmeniz gerekmez. Yalnız dosyaların çevrimdışı bir kopyasını istiyorsanız
+[son sürümün zip'i](https://github.com/yigityildiz0/claude-usage-band/releases/latest/download/claude-usage-band.zip)
+burada.
 
 ## Bandı okumak
 
-Banttaki her öğe, Türkçe ve İngilizce metniyle. Metinlerin tamamı
-[`hooks/dil.ts`](hooks/dil.ts) dosyasından, davranış [`hooks/register.tsx`](hooks/register.tsx)
-ve [`hooks/tahmin.ts`](hooks/tahmin.ts) dosyalarından gelir.
+Önce iki sözcük. **Pencere**, bir kota dönemidir: 5 saatlik ya da haftalık limit gibi. **Bağlam**,
+Claude'un o sohbette aklında tuttuğu içeriktir.
 
-| Bantta (TR / EN) | Anlamı |
+Bandın metinleri [`hooks/dil.ts`](hooks/dil.ts), çizimi [`hooks/ciz/`](hooks/ciz), tahmini
+[`hooks/tahmin.ts`](hooks/tahmin.ts) içindedir.
+
+| Bantta | Anlamı |
 |---|---|
-| Başlığın önündeki `●` | Sizi önce durduracak pencerenin durum rengi: yeşil, kehribar ya da kırmızı. |
-| `▲` (şerit noktası ya da çubuk notunun önü) | O pencere dolu ya da bu hızla sıfırlanmadan önce bitiyor. |
-| `Kotan sıfırlanmaya kadar rahatça yeter` / `Quota on track until reset` | Hiçbir pencere sıfırlanmadan önce tehlikede değil. |
-| `Bu hızla haftalık limit ~23:12 civarı dolar` / `At this pace, weekly limit runs out ~23:12` | Tahmin: bu pencere sıfırlanmadan, yaklaşık o saatte dolar. |
-| `Haftalık %78 doldu` / `Weekly 78% used` · `dolmak üzere` / `nearly out` | %75'ten itibaren kehribar, %90'dan itibaren kırmızı ("dolmak üzere"). |
-| `Limite ulaşıldı · açılış …` / `Limit reached · resets …` | Pencere dolu; gösterilen saatte yeniden açılır. |
-| `(tahmini)` / `(est.)` | Kaba tahmin: pencerenin henüz azı görüldü. |
-| `●` / `○` anahtarı + `Oto. sıkıştır` / `Auto-compact` | Bu sohbetin otomatik sıkıştırması açık ya da kapalı (masaüstü ve mobil uygulamada kaydırmalı anahtar). |
-| `−  %75  +` | Bu sohbetin otomatik sıkıştırma eşiği; %15 ile %95 arası, 5'er adımla. Varsayılan %75. |
-| `Claude %37` / `Claude 37%` | Claude Code'un **kendi** otomatik sıkıştırma eşiği, modelin bağlam penceresine oranı olarak. Yalnız otomatik sıkıştırma açıkken ve motorun eşiği bandınkine eşit ya da altındayken görünür. O durumda önce motor sıkıştırır, bant geri durur (sormaz, kendisi sıkıştırmaz). Bağlam Claude'un eşiğini 10 puan geçtiği hâlde Claude sıkıştırmamışsa bant tur sonunda devralır. |
-| `Sıkıştır` / `Compact` (`Sıkıştırılıyor…` / `Compacting…`) | Sohbeti hemen sıkıştırır. |
-| `▾ Kısa` · `▴ Ayrıntılı` · `─ Şerit` / `▾ Compact` · `▴ Details` · `─ Strip` | Görünümü değiştirir. Seçim tüm sohbetlerde ortaktır. |
-| `Haftalık`, `5 saat`, `Haftalık · <model>` / `Weekly`, `5-hour`, `Weekly · <model>` | Gösterilen her pencere için bir satır. Bir modelin kendi haftalık sayacı genel uyarıyı tetiklemez. |
-| Altı çizili satır adı | Bağlayan pencere: sizi önce durduracak olan (birden çok genel pencere etkinken). |
-| Çubuk `━━━━──┃───` | Dolu kısım dolan paydır; `┃` çentiği bu hızla sıfırlamada varılacak noktadır (en az 1 puan ilerideyse görünür). |
-| `%41 doldu` / `41% used` | Dolan pay. %99,6 `%99` okunur; %100 olmadan asla dolu yazmaz. |
-| `Dönem sonu ~%58 dolu · sıfırlama Pzt 10:00 (3 g 4 sa)` / `~58% used at reset · resets Mon 10:00 (3d 4h)` | Bu hızla pencerenin nerede biteceği ve ne zaman sıfırlanacağı. |
-| `Bitiş ~23:12 · sıfırlama …` / `Runs out ~23:12 · resets …` | Erken dolacak bir pencerenin altında bitiş saati. |
-| `Sonraki mesajla başlar` / `Starts on next message` | Pencere henüz başlamadı. |
-| `Bağlam 1M` / `Context 1M` | Modelin bağlam penceresi boyutu (`200k`, `1M`). |
-| `%23 doldu · 768k boş` / `23% used · 768k free` | Bağlam doluluğu ve boş token. %50'den kehribar, %80'den kırmızı. |
-| `● Mesajlar` `● Araçlar` `● Diğer` / `Messages` `Tools` `Other` | Bağlamı neyin doldurduğu. Çubukta Diğer ile otomatik sıkıştırma payı tek gri parçadadır. |
-| `Hafta 3g 4sa` (Kısa görünüm) / `Week 3d 4h` | Pencere adı ve sıfırlamaya kalan süre. |
-| `% = dolan kısım` / `% = share used` | En dar Kısa yerleşimde, yüzdeler "doldu" sözcüğünü yitirdiğinde çıkan açıklama satırı. |
-| `Hf %41 doldu · Bağlam %23 doldu  ▴ Aç` / `Wk 41% used · Context 23% used  ▴ Open` | Şerit: en sıkışık pencere ve bağlam doluluğu. Tek tık ya da `Enter` son görünümü geri açar. |
-| `Oto %75` / `Auto 75%` · `Oto Claude %37` / `Auto Claude 37%` | Geniş Şerit'in sağı: otomatik sıkıştırma eşiği ya da önce gelen motorun eşiği. |
-| `Bağlam zaten %82, eşik olan %75 aşıldı. Otomatik sıkıştırma:` `Şimdi` · `Sonraki sıkıştırma` | Bağlam eşiği zaten geçmişken otomatik sıkıştırmayı açtığınızda ya da eşiği değiştirdiğinizde sorulur. |
-| `kota okunamadı (bağlantı kurulamadı) · veriler 5dk önceki` · `bayat (5dk)` / `quota unavailable … · stale (5m)` | Kullanım servisi okunamadı; gösterilen değerler eski. |
-| `2 bant açık` / `2 bands on` | Özgün usage-quota modu da yüklü. Bkz. [Sorun giderme](#sorun-giderme-ve-sss). |
-| `Diğer platformlar · dolu` / `Other platforms · used` | Başka yapay zekâ araçlarının kotaları; yalnız [Kadran](#kadran) çalışıyorsa. |
+| Başlığın önündeki `●` | Sizi ilk durduracak pencerenin durum rengi: yeşil, kehribar ya da kırmızı. |
+| `▲` (şerit noktası ya da çubuk altındaki notun önü) | Gerçek uyarı: O pencere dolu ya da sıfırlanmadan önce bitiyor ve rengi kehribara veya kırmızıya dönmüş. |
+| `Kotan sıfırlanmaya kadar rahatça yeter` | Hiçbir pencere sıfırlanmadan önce tehlikede değil. |
+| `Bu hızla haftalık limit ~23:15 civarı dolar` | Tahmin: Bu pencere sıfırlanmadan, yaklaşık o saatte dolar. |
+| `Haftalık %78 doldu` · `dolmak üzere` | %75'ten itibaren kehribar, %90'dan itibaren kırmızı ("dolmak üzere"). |
+| `Limite ulaşıldı · açılış …` | Pencere dolu; gösterilen saatte yeniden açılır. |
+| `(tahmini)` | Kaba tahmin: Pencerenin henüz azı görüldü. |
+| `●` / `○` anahtarı + `Oto. sıkıştır` | Bu sohbetin otomatik sıkıştırması açık ya da kapalı (masaüstü ve mobil uygulamada kaydırmalı anahtar). |
+| `Claude %92` (soluk) | Yüzde seçilmemiş; varsayılan budur. Sohbet Claude Code'un **kendi** eşiğinde sıkışır, bant hiçbir şey başlatmaz. Bağlam bu eşiği geçince kehribara döner. |
+| `−  %75  +` | Bu sohbet için **sizin** seçtiğiniz yüzde; %15 ile %95 arası, 5'er adımla. Masaüstü ve mobil uygulamada bağlam çubuğunda bir çentikle de görünür. |
+| `Sıkıştır` (`Sıkıştırılıyor…`) | Sohbeti hemen sıkıştırır. |
+| `▾ Kısa` · `▴ Ayrıntılı` · `─ Şerit` | Görünümü değiştirir. Seçim tüm sohbetlerde ortaktır. |
+| `Haftalık`, `5 saat`, `Haftalık · <model>` | Gösterilen her pencere için bir satır. Bir modelin kendi haftalık sayacı genel uyarıyı tetiklemez. |
+| Altı çizili satır adı | Bağlayan pencere: sizi ilk durduracak olan (birden çok genel pencere etkinken). |
+| Çubuk `━━━━──┃───` | Dolu kısım kullandığınız orandır; `┃` çentiği, bu hızla giderseniz sıfırlanma anında nereye varacağınızı gösterir (en az 1 puan ilerideyse görünür). |
+| `%46 doldu` | Kullanılan oran. %99,6 `%99` yazılır; gerçekten dolmadan `%100` görünmez. |
+| `%54 kaldı` | O pencereden kalan hak. |
+| `sıfırlama Çar 16:00 (3 g 7 sa)` | Pencerenin ne zaman sıfırlanacağı ve buna ne kadar kaldığı. |
+| `Dönem sonu ~%81 dolu` | Bu hızla pencerenin nerede biteceği. |
+| `Bitiş ~23:15` | Erken dolacak bir pencerenin altında bitiş saati. Tahmin olduğu için bilerek yuvarlanır: bir saatten yakınsa 5 dakikaya, bir günden yakınsa 15 dakikaya, daha uzaksa tam saate. |
+| `Sonraki mesajla başlar` | Pencere henüz başlamadı. |
+| `Bağlam 400k · model 1M` | Yüzdenin ölçüldüğü boyut, yani Claude Code'un sıkıştırma yaptığı sınır. Modelin kendi sınırı daha büyükse yanında o da yazar. |
+| `%59 doldu · 131k boş` | Bağlam doluluğu (Claude Code'un kendi bağlam çubuğuyla aynı ölçekte) ve boş token. %50'den kehribar, %80'den kırmızı. |
+| `● Mesajlar` `● Araçlar` `● Diğer` | Bağlamı neyin doldurduğu. Claude Code'un sıkıştırma için boş tuttuğu pay, çubukta Diğer'in ardından gri çizilir. |
+| `Son sıkıştırma 09:00 (Claude) · 367k → 96k · alt ajanlarda 1 sıkıştırma` | Bu sohbetin en son ne zaman sıkıştırıldığı, kimin başlattığı (Claude, bant, elle siz ya da başka bir mod), öncesi ve sonrası, bir de alt ajanların kendi sıkıştırmalarının sayısı. |
+| `Hafta 3g 7sa` (Kısa görünüm) | Pencere adı ve sıfırlamaya kalan süre. |
+| `% = dolan kısım` | En dar Kısa yerleşimde, yüzdeler "doldu" sözcüğünü yitirdiğinde çıkan açıklama satırı. |
+| `Hf %46 doldu · %54 kaldı · 3g 7sa sonra sıfırlanır · bu hızla yeter · Bağlam %59 doldu  ▴ Aç` | Şerit. Pencere erken dolacaksa `bu hızla yeter` yerine `bu hızla ~23:15 biter` yazar. Başka bir pencere de gösteriliyorsa bağlamdan önce o gelir. Dar panelde önce daha az önemli bölümler düşer. Tek tık ya da `Enter` son görünümü geri açar. |
+| `Oto Claude %92` · `Oto %75` | Geniş Şerit'in sağı: bu sohbetin sıkıştırılacağı yüzde. |
+| `Bağlam zaten %82, eşik olan %75 aşıldı. Otomatik sıkıştırma:` `Şimdi` · `Sonraki sıkıştırma` | Bağlam seçtiğiniz yüzdeyi zaten geçmişken yüzdeyi seçtiğinizde ya da otomatik sıkıştırmayı açtığınızda sorulur. |
+| `kota okunamadı (bağlantı kurulamadı) · veriler 5dk önceki` · `bayat (5dk)` | Kullanım servisi okunamadı; gösterilen değerler eski. |
+| `2 bant açık` | Özgün usage-quota modu da yüklü. Bkz. [Sorun giderme](#sorun-giderme-ve-sss). |
+| `Diğer platformlar · dolu` | Başka yapay zekâ araçlarının kotaları; yalnız [Kadran](#kadran) çalışıyorsa. |
 
 ## Özellikler
 
-- **Her pencerenin dolan payı:** her limit dolanı gösterir (`%91 doldu` / `91% used`); çubuk ona
-  kadar dolar, bir çentik bu hızla sıfırlamada nereye varılacağını işaretler.
-- **Plana göre pencereler:** planın biçimi kullanım yanıtından okunur. 5 saatlik penceresi
-  olmayan planlarda (Ultra) o pencere hiç çizilmez; bir modelin kendi haftalık sayacı ayrı
-  satırdadır (`Haftalık · <model>`) ve genel uyarıyı tetiklemez.
-- **Bitiş tahmini:** bir pencere sıfırlanmadan dolacaksa bant saatini söyler (`~23:12`);
-  pencerenin henüz azı görüldüyse `(tahmini)` diye işaretler.
-- **Bağlayan pencere:** sizi önce durduracak pencere başlığı belirler, satırlarda altı çizilir.
-- **Erken bitiş uyarısı:** pencere dönemi başına bir bildirim, tüm sohbetler ortak.
-- **Bağlam penceresi:** boyut (`200k`, `1M`), doluluk yüzdesi, boş token ve Mesajlar, Araçlar,
-  Diğer dökümü.
-- **Sıkıştır düğmesi ve otomatik sıkıştırma:** **Sıkıştır** düğmesi (çalışırken
-  `Sıkıştırılıyor…`) ve sohbet başına otomatik sıkıştırma; varsayılan açık, %75, `−` / `+` ile
-  ayarlanır.
-- **Görünümler:** Ayrıntılı, Kısa, tek satırlık Şerit ya da Kapalı; tüm sohbetlerde ortak.
-- **Hangi pencereler (`gorunum`):** yalnız haftalık (varsayılan), haftalık + model sayacı, tüm
-  pencereler ya da yalnız bağlam.
-- **Çevrimdışı ve hız sınırı durumları** bayat sayı yerine her görünümde açıkça gösterilir.
-- **Tek bant:** aynı mod iki pazardan kuruluysa bir kopya çizer, öteki sessiz kalır
+- **Üç yanıt:** ne kadar hakkınız kaldı, ne zaman sıfırlanıyor, bu hızla yeter mi? Ayrıntılı görünüm
+  bunları her pencere için, Kısa ve Şerit ise sizi ilk durduracak pencere için, sığdığı kadar verir.
+- **Planınıza uyar:** Planınızda olmayan pencere (Ultra'da 5 saatlik olan) hiç çizilmez; bir modelin
+  kendi haftalık sayacı ayrı satırdadır.
+- **Erken uyarı:** Bir pencere sıfırlanmadan epey önce bitecekse haber verir; pencere dönemi başına
+  bir bildirim, tüm sohbetlerde ortak.
+- **İstediğiniz gibi sıkıştırma:** tek tıkla hemen ya da seçtiğiniz daha erken bir yüzdede
+  kendiliğinden. Bkz. [Otomatik sıkıştırma](#otomatik-sıkıştırma).
+- **Çevrimdışı ve hız sınırı durumları** her görünümde, son bilinen değerlerin yanında açıkça yazılır.
+- **Tek bant:** Aynı mod iki pazardan kuruluysa bir kopya çizer, öteki sessiz kalır
   (`hooks/sahip.ts`).
-- **Kaynak koruması:** ortak dosyalar günde bir döndürülür, sohbet boşta kaldıkça arka plan işleri
-  seyrekleşir, bellekteki kümeler sınırlıdır (`hooks/kaynak.ts`, `tests/kaynak.test.tsx`).
+- **Boştayken az iş yapar:** Bkz. [Kaynak kullanımı](#kaynak-kullanımı).
 
 ## Nasıl çalışır
 
 ```mermaid
 flowchart LR
-    U["Kullanım servisi<br/>api.anthropic.com/api/oauth/usage<br/>(tüm sohbetlerde en çok 2 dk'da bir)"] --> P["Plan okuması<br/>hooks/plan.ts"]
+    U["Kullanım servisi<br/>api.anthropic.com/api/oauth/usage<br/>(sohbet açılınca, sonra en çok 2 dk'da bir)"] --> P["Plan okuması<br/>hooks/plan.ts"]
     R["Her Claude yanıtının<br/>taşıdığı değerler"] --> P
     S["Oturumun bağlam kullanımı<br/>$.session.usage"] --> C["Bağlam doluluğu<br/>Mesajlar / Araçlar / Diğer"]
     P --> L["Öğrenilen hız<br/>son 8 pencerenin ortancası"]
     K["Kadran (isteğe bağlı)<br/>127.0.0.1 EWMA hızı"] -.-> F
     P --> F["Tahmin<br/>hooks/tahmin.ts"]
     L --> F
-    F --> B["İstem kutusunun üstündeki bant"]
+    F --> B["Mesaj kutusunun üstündeki bant"]
     C --> B
     F --> T["Erken bitiş bildirimi<br/>pencere başına bir kez"]
-    C --> A["Otomatik sıkıştırma<br/>sohbetin eşiğinde"]
+    C --> A["Otomatik sıkıştırma<br/>yalnız sizin seçtiğiniz yüzdede"]
 ```
 
 Okumalar kullanım servisinden ve her yanıtın zaten taşıdığı değerlerden gelir; tahmin bu
-pencerenin hızını olağan hızınızla harmanlar. Bağlam doluluğu bandın bağlam satırını ve otomatik
-sıkıştırmayı besler. Kadran isteğe bağlıdır ve yalnızca hızı inceltir (kesikli çizgi).
+pencerenin hızını olağan hızınızla harmanlar. Bağlam doluluğu bandın bağlam satırını, bir
+yüzde seçtiyseniz erken sıkıştırmayı da besler. Kadran isteğe bağlıdır, yalnızca hız tahminini
+keskinleştirir (kesikli çizgi).
 
 <details>
 <summary><b>Tahmin nasıl hesaplanır</b> (adım adım)</summary>
 
-Tamamı `hooks/tahmin.ts` içinde; bir okumanın, zamanın ve hızın saf işlevleri.
+Hesabın tamamı `hooks/tahmin.ts` dosyasındadır; yalnız okunan değere, saate ve hıza bağlıdır.
 
 1. **Olağan hızınız.** Her pencere değişiminde önceki pencerenin tepe değeri saklanır; son 8
    tepenin ortancası pencere başına olağan kullanımınızdır (bir şey öğrenilene dek %50).
 2. **Bu pencerenin hızı.** `kendi = (dolan − atla) / geçen`. `atla`, yeniden açılan bir sohbetin
-   ilk yanıtının eski bağlamı yeniden okurken yaptığı tek seferlik sıçramadır; dolan payda kalır
+   ilk yanıtının eski bağlamı yeniden okurken yaptığı tek seferlik sıçramadır; kullanılan oranda kalır
    ama hıza katılmaz.
 3. **Harman.** `ağırlık = geçen / (geçen + 0,25 × pencere)`; yani pencerenin dörtte biri geçince
    kendi hızı yarı yarıya sayılır:
    `hız = ağırlık × kendi + (1 − ağırlık) × olağan / pencere`.
-4. **Kadran'ın hızı (isteğe bağlı).** Kadran aynı pencere için tahmin tutuyorsa (sıfırlaması 10
-   dakika içinde), pencerenin izin verdiğinden hızlı değilse (5 saatlikte saatte %100, haftalıkta
+4. **Kadran'ın hızı (isteğe bağlı).** Kadran aynı pencere için tahmin tutuyorsa (iki
+   sıfırlama saati arasında en çok 10 dakika fark varsa) ve bu tahmin pencerenin izin verdiğinden hızlı değilse (5 saatlikte saatte %100, haftalıkta
    saatte %20) onun EWMA hızı kullanılır. Bir gün ve üstü pencerelerde yalnız doğrulanmış
    (`hazir`) tahmin sayılır ve 4 × (dolan + 1) / geçen ile sınırlanır; kısa bir yoğunluk tüm
    haftanın hızı diye okunmaz.
 5. **Bitiş saati.** `öngörülen = dolan + hız × kalan` ve `bitiş = şimdi + (100 − dolan) / hız`.
    Pencere ancak `öngörülen` sıfırlamadan en az bir dakika önce %100'e varıyorsa "dolar".
+   Gösterilen saat yuvarlanır; böylece her okumada oynamaz.
 6. **Kaba ya da sağlam.** Pencere açıldığından beri 3 tam yüzdeden az dolduysa, pencerenin dörtte
    biri geçmeden ya da hiç geçmiş pencere öğrenilmemişken yarısı geçmeden tahmin `(tahmini)` diye
    işaretlenir.
 7. **Renk.** Dolan %75 ve üstü kehribar, %90 ve üstü kırmızı. Sağlam bir bitiş tahmini %30'dan
-   kehribara, %85'ten kırmızıya çeker; kaba bir tahmin %60'tan kehribara. Pencere hız ne olursa
-   olsun yeşil açılır.
-8. **Bağlayan pencere.** Önce dolu pencere (en geç açılan), yoksa önce dolacak olan, yoksa en çok
+   kehribara, %85'ten kırmızıya çeker; kaba bir tahmin %60'tan kehribara. Yeni başlayan
+   pencere, hız ne olursa olsun yeşildir. Başlığın önündeki nokta daha katıdır: Sağlam bir bitiş
+   tahmininde %30'un altında da en az kehribar olur, çubuk ise yeşil kalır.
+8. **Bağlayan pencere.** Önce dolu pencere (birden çoksa en geç yeniden açılacak olan), yoksa önce dolacak olan, yoksa en çok
    dolan (eşitlikte haftalık). Model sayaçları hiçbir zaman bağlamaz.
 9. **Erken uyarı.** Sağlam bir tahmin sıfırlamadan en az 15 dakika önce bitiyor, en az %30
    dolmuş, bu 90 saniye sürmüş ve (Kadran aralık veriyorsa) alt ucu da bitiyorsa bildirim çıkar.
@@ -797,9 +759,59 @@ Tamamı `hooks/tahmin.ts` içinde; bir okumanın, zamanın ve hızın saf işlev
 
 </details>
 
+## Kaynak kullanımı
+
+Bant 5 saniyelik tek bir zamanlayıcıyla çalışır. Sohbet 2 dakika boş kalınca işlerin çoğu 2 kat,
+10 dakikadan sonra 4 kat, bir saatten sonra 8 kat seyrekleşir. Bir yanıt, ölçüm ya da komut
+gelince olağan sıklığa döner.
+
+| Boşta geçen 1 dakikada | 0.10.6 | 0.11.0 |
+|---|---|---|
+| Zamanlayıcı uyanması | 81 | 12 |
+| Bağlam dökümü sayımı | 22 | 1 |
+| Dosya okuması | 194 | 10-12 |
+
+Ölçüm yöntemi: Bir test ([`tests/basarim.test.tsx`](tests/basarim.test.tsx)) benzetilmiş bir sohbet
+açar, onu bir dakika boş bırakır ve bandın yaptığı işleri sayar; 0.10.6 da aynı yolla sayıldı.
+Bunlar çağrı sayılarıdır, işlemci ya da bellek ölçümü değildir.
+
+<details>
+<summary><b>Hangi iş ne sıklıkta yapılır</b></summary>
+
+| İş | Sıklık |
+|---|---|
+| Claude Code'un elindeki değerleri (bağlam, limitler) okumak | 5 saniyede bir |
+| Bağlam dökümü | toplam değişince; değişmezse dakikada bir (10 dakika boş kaldıktan sonra 5 dakikada bir) |
+| Kullanım servisine sormak | tüm sohbetler için toplam en çok 2 dakikada bir; ayrıca sohbet açılınca ya da yeniden yüklenince (son 20 saniyede sorulmadıysa) ve bant yeniden açılınca (son 5 saniyede sorulmadıysa) |
+| Araçların ve bellek dosyalarının kesin sayımı | %2'den çok değişince, yoksa 12 saatte bir; tek sohbet hepsi için sayar, görünüm Şerit ya da Kapalı iken sayılmaz |
+| Kadran (çalışıyorsa) | 10 saniyede bir |
+| Tahmin dosyası | değişince en çok 30 saniyede bir, yoksa 2 dakikada bir |
+| Eski dosyaların temizliği | günde bir |
+
+Temizlik eski sohbet ayarlarını ve önceki sürümlerden kalanları siler. Açık sohbetin kendi ayarı her
+zaman korunur. Yalnız ayar deposu bozukken kullanılan yedek klasörde 90 günden eski ya da en yeni 100'ün
+dışında kalan dosyalar silinir. Silme için bilgisayarda `node` bulunmalıdır; yoksa dosyalar yerinde kalır.
+Bant yalnız görünen bir şey değişince yeniden çizilir.
+
+</details>
+
 ## Kullanım
 
 ### Eklenti seçenekleri
+
+Bir seçeneği değiştirmek için sohbete şunu yazıp yönergeleri izleyin:
+
+```
+/plugin configure kota-bandi@claude-usage-band
+```
+
+Ya da terminalde (sohbete değil) ayarlayın. Örneğin 5 saatlik dahil bütün pencereleri görmek için:
+
+```
+claude plugin install kota-bandi@claude-usage-band --config gorunum=hepsi
+```
+
+Ardından açık sohbetlerde `/reload-plugins` çalıştırın.
 
 | Seçenek | Değerler | Varsayılan |
 |---|---|---|
@@ -812,9 +824,9 @@ Bağlam doluluğu her zaman görünür. Tahminler ve uyarılar gösterilen pence
 
 | Komut | Etkisi |
 |---|---|
-| `/kota` | Bandı açar ya da kapatır (kalıcı); kapalıyken otomatik sıkıştırma sürer |
+| `/kota` | Bandı açar ya da kapatır (kalıcı); seçtiğiniz yüzde, bant kapalıyken de çalışır |
 | `/kota ayrıntılı` (`detaylı`, `detailed`) | Ayrıntılı görünüm |
-| `/kota kısa` (`compact`, `short`) | Kısa görünüm |
+| `/kota kısa` (`short`) | Kısa görünüm |
 | `/kota şerit` (`strip`, `mini`; eski `gizli`, `gizle`) | Tek satırlık şerit |
 | `/kota kapat` (`off`) / `/kota aç` (`on`, `show`) | Bandı gizler ya da gösterir |
 | `/kota dil tr` · `/kota dil en` · `/kota dil otomatik` | Dili anında değiştirir (`/kota lang tr\|en\|auto` da olur); saklanır ve sohbetler arasında eşitlenir |
@@ -823,10 +835,10 @@ Bağlam doluluğu her zaman görünür. Tahminler ve uyarılar gösterilen pence
 
 | Görünüm | Gösterdiği |
 |---|---|
-| **Ayrıntılı** (`detayli`) | Başlık, denetimler, gösterilen her pencere için bitiş ve sıfırlama notlu çubuk, bağlam dökümü ve Kadran çalışıyorsa diğer platformlar tablosu |
-| **Kısa** (`kisa`) | Tek satırlık başlık, denetimler ve genişliğe göre 1, 2 ya da 3 satırda etiketli çubuklar |
-| **Şerit** (`serit`) | Tek satır, tıklanabilir ve klavyeyle odaklanabilir: durum noktası, en sıkışık pencere ve bağlam doluluğu (genişse sağda `Oto %75`). Tek tık ya da `Enter` son açık görünüme döner |
-| **Kapalı** | İstem kutusunun üstünde hiçbir şey yok |
+| **Ayrıntılı** (`detayli`) | Başlık, denetimler, gösterilen her pencere için altında üç yanıt olan bir çubuk, bağlam dökümü, son sıkıştırma ve Kadran çalışıyorsa diğer platformlar tablosu |
+| **Kısa** (`kisa`) | Tek satırlık başlık, denetimler ve etiketli çubuklar; genişliğe göre tek satırda, iki satırda ya da her biri ayrı satırda |
+| **Şerit** (`serit`) | Tek satır, tıklanabilir ve klavyeyle odaklanabilir: Sizi önce durduracak pencerenin üç yanıtı, varsa öteki pencere, ardından bağlam doluluğu; sığdığı kadar. Tek tık ya da `Enter` son açık görünüme döner |
+| **Kapalı** | Mesaj kutusunun üstünde hiçbir şey yok |
 
 ```mermaid
 stateDiagram-v2
@@ -844,153 +856,122 @@ görünüm geri gelir. Her görünüm 20 sütundan başlayarak sayılar binmeden
 Yükseklik (`maxRows`) darsa Ayrıntılı görünüm Kısa'ya düşmeden önce diğer platformlar tablosu
 tek satırlık özete katlanır. Kırılımlar: [docs/tasarim.md](docs/tasarim.md).
 
-<details>
-<summary><b>Görünüme göre sürüm zip'leri</b> (bakımcılar için)</summary>
-
-`python scripts/paketle.py` her `gorunum` değeri için o değeri varsayılan yapan ayrı bir zip
-üretir (`dist/kota-bandi-<gorunum>-<sürüm>.zip`; `dist/` depoya girmez). `python
-scripts/paketle.py hepsi` yalnız o görünümü üretir.
-
-</details>
-
 ## Otomatik sıkıştırma
 
-Her sohbetin kendi ayarı vardır: varsayılan açık, %75; %15 ile %95 arası, 5 puanlık adımlarla.
+Sıkıştırma, uzun bir sohbetin eski bölümünün yerine özetini koyar; sohbet böylece sürebilir. Claude
+Code bunu kendiliğinden yapar. Siz daha erken bir nokta istemedikçe bant buna karışmaz.
+
+| Seçiminiz | Ne olur | Bantta yazan |
+|---|---|---|
+| Hiçbiri (varsayılan) | Claude Code kendi eşiğinde sıkıştırır, bant bir şey başlatmaz | `Claude %92`, soluk |
+| `−` ile daha düşük bir yüzde | Bağlam o yüzdeye varınca ve süren bir yanıt yokken bant haber verip sıkıştırır | `%75` |
+| `+` ile yeniden Claude'un eşiğine | Yine Claude'un kendi eşiği geçerli olur | `Claude %92`, soluk |
+| Otomatik sıkıştırma kapalı | Bant hiç başlatmaz, Claude Code kendi eşiğinde yine sıkıştırır | `Claude %92`; `−` ve `+` görünmez |
+
+Sayılar örnektir. Seçim yalnız o sohbet içindir, %15 ile %95 arasında 5'er adımla değişir ve iki
+yüzdeden küçük olanı geçerlidir. Claude Code'un kendi otomatik sıkıştırması kapalıysa uyulacak bir
+eşik yoktur; o durumda bant, siz başka bir yüzde seçmedikçe ya da kapatmadıkça %75'te sıkıştırır.
 
 ```mermaid
 flowchart TD
-    A["Bağlam % okundu<br/>(her yanıtta ve yoklamada)"] --> B{"Otomatik sıkıştırma<br/>açık ve eşik var mı?"}
-    B -- "hayır" --> Z["Bir şey yapılmaz"]
-    B -- "evet" --> C{"Bağlam % eşiğin<br/>altında mı?"}
-    C -- "evet" --> D["Varsa takılı bekletmeyi kaldır"]
-    C -- "hayır" --> W{"Motorun eşiği bandın %'sine<br/>eşit ya da altında mı?"}
-    W -- "evet" --> X["Bant geri durur: sormaz, sıkıştırmaz;<br/>'Claude %N' gösterir"]
-    W -- "hayır" --> E{"Yanıt bekleniyor, takılı, yanıt sürüyor,<br/>sıkıştırılıyor ya da son 3 dk'da sıkıştırıldı mı?"}
-    E -- "evet" --> Z
-    E -- "hayır" --> F["Bildirim, 1 sn sonra:<br/>oturum üzerinden sıkıştır"]
-    F --> G{"Bu arada yanıt başladı mı?"}
-    G -- "evet" --> H["Ertele: tur bitince<br/>yeniden bakılır"]
-    G -- "hayır" --> I{"Sıkıştırma başladı mı?"}
-    I -- "reddedildi" --> J["2 sn arayla yeniden dene, doğrudan<br/>sıkıştırma ile yazılı /compact arasında geçerek<br/>(en çok 6 deneme)"]
-    J -- "hepsi reddedildi" --> K["Takılı olarak beklet ve söyle"]
-    J -- "başladı" --> L["Bağlam %'yi yeniden oku"]
-    I -- "başladı" --> L
-    L --> M{"Hâlâ eşikte ya da üstünde mi?"}
-    M -- "evet" --> N["Bir kez söyle, bekletmede kal"]
-    M -- "hayır" --> O["Bekletmeyi kaldır"]
+    A["Bağlam yüzdesi okundu"] --> B{"Claude'unkinden düşük<br/>bir yüzde seçtiniz mi?"}
+    B -- "hayır" --> C["Claude Code kendi<br/>eşiğinde sıkıştırır"]
+    B -- "evet" --> D{"Bağlam sizin<br/>yüzdenize vardı mı?"}
+    D -- "hayır" --> E["Bir şey yapılmaz"]
+    D -- "evet" --> F["Süren yanıt yoksa<br/>bant sıkıştırır"]
 ```
 
-Bağlam zaten eşiği geçmişken otomatik sıkıştırmayı açmak ya da eşiği değiştirmek hemen
-sıkıştırmaz: bant kendi düğmeleriyle sorar (şimdi sıkıştır ya da bir sonraki sıkıştırmayı bekle).
-Masaüstü uygulamasında doğrudan sıkıştırma yoktur, orada bant `/compact` yazar; hangi yolun
-çalıştığı tek bir retten değil, başlamış bir sıkıştırmadan öğrenilir (`hooks/register.tsx`).
+Yüzdeyi seçtiğiniz ya da otomatik sıkıştırmayı açtığınız anda bağlam o yüzdeyi **zaten** geçmişse
+bant önce sorar: `Şimdi` ya da `Sonraki sıkıştırma`. Bir dakika yanıtsız kalan soru `Şimdi` sayılır.
+
+**Tek ölçek.** Claude Code, modelin sunduğundan küçük bir bağlam penceresinde sıkıştırma yapabilir; örneğin 1M
+bağlamlı bir modelde 400k. Banttaki bütün bağlam yüzdeleri bu küçük pencerenin payıdır, bu yüzden
+Claude Code'un kendi bağlam çubuğuyla aynı sayıyı gösterir.
+
+**Alt ajanların** bağlamı ayrıdır ve onu Claude Code kendisi sıkıştırır. Bant bu sıkıştırmaları
+yalnız sayar; başlatmaz, değiştirmez.
 
 > [!TIP]
-> **Önerilen kurulum:** `settings.json` içinde `autoCompactWindow` ayarlayın (ör. `400000`: 1M
-> pencere yaklaşık %37'de sıkışır) ve `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` değişkenini tanımsız
-> bırakın. Bant o zaman `Claude %37` gösterir ve sıkıştırmayı motora bırakır. `autoCompactWindow`
-> yoksa bandın eşiği önce devreye girsin diye `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` değerini 95'in
-> üstünde (ör. `97`) tutun ya da tanımsız bırakın.
+> **Claude'un kendi eşiğini değiştirmek için** `settings.json` içinde `autoCompactWindow` değerini
+> ayarlayın (ör. `400000`). Bant yeni değeri kendiliğinden okur. Bu yol çoğu zaman erken bir yüzde
+> seçmekten iyidir: Claude Code özetini genellikle önceden hazırlar, oysa bandın ya da sizin
+> başlattığınız sıkıştırma özeti o anda yazar ve sohbet bekler. İncelediğimiz uzun bir oturumda 17
+> otomatik sıkıştırmanın ortanca süresi 40 ms, elle başlatılan tek sıkıştırmanınki 69 saniyeydi.
 
 <details>
-<summary><b>Bant ve Claude Code'un kendi sıkıştırması</b></summary>
+<summary><b>0.11.0'dan önce seçilmiş yüzdeler</b></summary>
 
-Claude Code'un kendi sıkıştırması modlardan bağımsızdır ve tur ortasında da çalışır (bant turun
-bitmesini bekler). Motor önce gelir: motorun eşiği bandın %'sine eşit ya da altındaysa bant geri
-durur (sormaz, sıkıştırmaz) ve onun yerine motorun eşiğini gösterir (adımlayıcının yanında
-`Claude %37`, şeritte `Oto Claude %37`). Motorun eşiği modelin kendi penceresi üzerinden ölçülür;
-bu yüzden `autoCompactWindow` bağlam yüzdesini şişirmez.
+0.10.6'ya kadar yüzde, modelin penceresinin payıydı. Elle seçtiğiniz bir yüzde, sohbet ilk
+okunduğunda bir kez, yeni ölçekte aynı token sayısına denk gelecek biçimde çevrilir: 1M'nin %30'u
+300k'dır, bu da 433k'lık pencerenin %69'u eder. Sonuç Claude'un eşiğine eşit ya da ondan yüksekse
+Claude'un eşiği geçerli olur. Eski varsayılan %75 bir seçim sayılmaz; o sohbetler artık Claude'a
+uyar.
+
+Yalnız otomatik sıkıştırma anahtarına bastığınız sohbetler de buna dahildir. Eski sürümde %75'i elle
+seçtiyseniz `−` ve `+` ile yeniden seçin; eski kayıt yüzdeyi kimin koyduğunu söylemiyor.
 
 </details>
 
 <details>
-<summary><b>Tekrarlayan sıkıştırmayı önleyen bekletmeler</b></summary>
+<summary><b>Yedek, yeniden deneme ve bekleme süreleri</b></summary>
 
-- Bir dakika yanıtsız kalan soru "şimdi" sayılır.
-- "Takılı" bekletme (sıkıştırma reddedildi ya da bağlam hâlâ eşiğin üstünde) 5 dakika sonra biten
-  bir turda yeniden denenir.
-- Her sıkıştırmadan sonra (bandın, motorun ya da kişinin) bant 3 dakika ve bir sonraki yanıtın
-  %'sine kadar bekler; böylece eski bir % ikinci bir sıkıştırma başlatmaz.
-
-</details>
-
-## Piksel Ofis ile paylaşım
-
-[Claude Pixel Office](https://github.com/yigityildiz0/claude-pixel-office) (`piksel-ofis`) da
-otomatik sıkıştırma sunar ve planın hızını gösterir. İki mod tek klasörü paylaşır,
-`~/.claude/plugins/data/claude-auto-compact/`; böylece bir sohbetin tek ayarı, tek
-çalıştırıcısı ve tek tahmini olur.
-
-```mermaid
-flowchart LR
-    subgraph KB["kota-bandi"]
-        F["Tahmin"]
-        S["Otomatik sıkıştırma<br/>ayarı"]
-        H["Nabız<br/>5 sn'de bir"]
-    end
-    subgraph D["plugins/data/claude-auto-compact/"]
-        T["kota-tahmin.json<br/>(hesap geneli)"]
-        C["sohbet-kimliği.json<br/>isOn, at, t"]
-        A["kota-bandi.sohbet-kimliği.alive"]
-    end
-    subgraph PO["piksel-ofis"]
-        P["Aynı pencere için<br/>aynı hız"]
-        Q["Kendi panelinde<br/>eşik denetimi"]
-        R["Nabız 20 sn'den tazeyken<br/>sıkıştırmayı banda bırakır"]
-    end
-    F -- "en çok 30 sn'de bir<br/>ya da değişince" --> T --> P
-    S <--> C <--> Q
-    H --> A --> R
-```
-
-<details>
-<summary><b>Ortak dosya biçimi</b></summary>
-
-| Dosya | Yazan | İçerik |
-|---|---|---|
-| `kota-tahmin.json` | bant | Sıfırlaması olan her pencere için `{ at, list: [{ kind, percent, resetsAt, status, projected, runOutAt }] }` (`status` `ok` ya da `out`; bitiş yoksa `runOutAt` 0). Son yazan kazanır: tek hesap. |
-| `<sohbet>.json` | iki mod da | `isOn`, `at` ve `t` (bir basışın zamanı, varsayılan için 0). Birindeki değişiklik ötekine yaklaşık 3 saniyede ulaşır. |
-| `kota-bandi.<sohbet>.alive` | bant | Zaman damgası; silahlıyken 5 sn'de bir yeniden yazılır (Şerit ve Kapalı görünümde de; bant soru sorarken ya da hiçbir sıkıştırma başlamadığı için takılıyken yazmaz). Sohbet başınadır; bandın olmadığı bir sohbet de sıkıştırmasını alır. |
-
-Klasör günde bir süpürülür: bir günden eski ya da en yeni 60'ın dışındaki nabız dosyaları ve 30
-günden eski ya da en yeni 100'ün dışındaki sohbet ayarları silinir (açık sohbetin kendi dosyası
-asla). Bu biçimi `hooks/shared.ts` tanımlar ve iki modda aynı tutulur.
+- **Yedek:** Bağlam Claude'un eşiğini 10 puan geçtiği hâlde sıkıştırma olmadıysa bant yanıt bitince
+  sıkıştırır ve "Claude gecikti" der. Otomatik sıkıştırma kapalıysa bunu yapmaz.
+- **Yanıt sürerken asla:** Claude Code yanıtın ortasında da sıkıştırabilir, bant ise yanıtın
+  bitmesini bekler.
+- **Yeniden deneme:** Reddedilen sıkıştırma 2 saniye arayla en çok 6 kez denenir; doğrudan sıkıştırma
+  ile `/compact` yazmak arasında geçilir (masaüstü uygulamasında doğrudan yol yoktur). Hepsi
+  reddedilirse bant bunu söyleyip durur. En az 5 dakika sonra bir yanıt bittiğinde ya da bağlam
+  yüzdenin altına inip onu yeniden geçtiğinde bir daha dener.
+- **Her sıkıştırmadan sonra,** kim başlatmış olursa olsun, bant 3 dakika ve bir sonraki yanıtın
+  değerlerini bekler; eski bir yüzde ikinci bir sıkıştırma başlatmaz.
+- **`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`** Claude'un eşiğini düşürür. Bandın bunun için gösterdiği sayı
+  ölçümlere dayanan bir yaklaşıktır.
 
 </details>
 
 ## Güncelleme
+
+Yapay zekâ asistanına **“güncelle”** demek yeterli: indirilen klasördeki [UPDATE.md](UPDATE.md) ona depoyu, kurulu sürümü ve güvenli adımları söyler.
 
 ```
 /plugin marketplace update claude-usage-band
 /plugin update kota-bandi@claude-usage-band
 ```
 
-Ardından açık sohbetlerde `/reload-plugins` çalıştırın. Ayarlar korunur: saklı `gizli` görünüm
-Şerit'e taşınır, eski varsayılan eşikler (%40, %80) bir kez %75'e çekilir; elle seçilen eşikler
-korunur. Bkz. [CHANGELOG.md](CHANGELOG.md).
+Ardından açık sohbetlerde `/reload-plugins` çalıştırın. Ayarlar korunur, önceki sürümde seçilmiş
+yüzdeler [bir kez çevrilir](#otomatik-sıkıştırma). Bkz. [CHANGELOG.md](CHANGELOG.md).
+
+[Claude Pixel Office](https://github.com/yigityildiz0/claude-pixel-office) (`piksel-ofis`) 2.5.3 ya da
+daha eskisi de kuruluysa Ayarlar sekmesindeki **Oto-sıkıştırma** seçeneğini kapatın; o sürüm kendi
+eşiğinde sıkıştırma başlatabilir. Ofisin sonraki sürümü başlatmaz.
 
 ## Sorun giderme ve SSS
 
 | Belirti | Ne bakılır |
 |---|---|
 | Kurulumdan sonra bant yok | Açık sohbette `/reload-plugins` çalıştırın. Tek satırlık kurulum Claude Code 2.1.275 ve sonrasını ister. |
-| Bant kayboldu | `/kota` aç/kapat yapar; `/kota` ya da `/kota şerit` çalıştırın. |
+| Bant kayboldu | Büyük olasılıkla kapatılmıştır: `/kota aç` yazın. |
 | Dil yanlış | `dil` seçeneğini ayarlayın ya da `/kota dil tr` / `/kota dil en` çalıştırın. |
-| 5 saat satırı yok | Varsayılan `gorunum` `hafta`dır (yalnız haftalık); `hepsi` seçin. 5 saatlik penceresi olmayan planlarda hiç görünmez. |
-| İki bant ya da `2 bant açık` | Özgün `usage-quota` modu da yüklü: `claude plugin uninstall usage-quota@claude-code-usage-quota-mod`, sonra `/reload-plugins`. Bant o modun ayarlarına dokunmaz; ilk kurulumda otomatik sıkıştırma ayarlarını ve öğrenilen hızı bir kez kopyalar. |
-| Bant %37 diyor, Claude'un çubuğu %62 | Claude çubuğunu sıkıştırma penceresine (`auto`da 597k), bant modelin penceresine (1M) böler. Farklıysa bant pencere boyutunun yanına `Claude'da %62` ekler; bandın Oto %'si modelin penceresinin yüzdesi olarak kalır. İkisini eşitlemek için sıkıştırma penceresini modelinkine ayarlayın (uygulamadaki Otomatik sıkıştırma seçici ya da `settings.json` içindeki `autoCompactWindow`). |
-| Sayılar soluk ya da eski diye işaretli | Kullanım servisi okunamadı (çevrimdışı, zaman aşımı, 429). Bant 2, 5, sonra 15 dakika ya da servisin istediği kadar bekler. |
+| 5 saat satırı yok | Varsayılan `gorunum` `hafta`dır (yalnız haftalık); `hepsi` yapın ([nasıl](#eklenti-seçenekleri)). 5 saatlik penceresi olmayan planlarda hiç görünmez. |
+| İki bant ya da `2 bant açık` | Özgün `usage-quota` modu da yüklü. Terminalde: `claude plugin uninstall usage-quota@claude-code-usage-quota-mod`, sonra `/reload-plugins`. Bant o modun ayarlarına dokunmaz; ilk kurulumda otomatik sıkıştırma ayarlarını ve öğrenilen hızı bir kez kopyalar. |
+| 0.11.0'dan sonra bağlam yüzdesi yükseldi | Yüzde artık modelin tam penceresine değil, Claude Code'un kendi çubuğundaki gibi sıkıştırma yaptığı pencereye göre ölçülür. Sohbet büyümedi. |
+| Değerler eski diye işaretli | Kullanım servisi okunamadı (çevrimdışı, zaman aşımı, 429). Bant 2, 5, sonra 15 dakika ya da servisin istediği kadar bekler. |
 | Ayarlar hatırlanmıyor | Aşağıdaki [Ayar deposu bozulursa](#ayar-deposu-bozulursa) bölümüne bakın. |
-| Otomatik sıkıştırma hiç çalışmıyor | Motor önce sıkıştırıyor olabilir (bant o zaman `Claude %N` gösterir; [önerilen kurulum](#otomatik-sıkıştırma) notuna bakın) ya da başarısız denemelerden sonra "takılı" bekletme açıktır: bir kez **Sıkıştır**'a basın. |
-| Diğer platformlar tablosu yok | Kadran isteğe bağlıdır ve çalışıyor olmalıdır. |
+| Bant kendiliğinden hiç sıkıştırmıyor | Varsayılan budur: `Claude %92`, işi Claude Code'un yaptığını söyler. Daha erken olsun isterseniz `−` ile düşük bir yüzde seçin. Seçtiğiniz hâlde bir şey olmuyorsa denemeler reddedilmiş olabilir: bir kez **Sıkıştır**'a basın. |
+| Diğer platformlar tablosu yok ya da satırları soluk | Kadran isteğe bağlıdır ve çalışıyor olmalıdır. Soluk satır, Kadran'ın sustuğunu ya da o platformun verisinin eskidiğini gösterir. |
 
 <a name="ayar-deposu-bozulursa"></a>
 <details>
 <summary><b>Ayar deposu bozulursa</b></summary>
 
-Motorun deposu (`~/.claude/plugins/store/kota-bandi_*.json`) bozulmuş olabilir. Bant bunu
-açılışta fark eder, her anahtarı `~/.claude/plugins/data/kota-bandi/depo/` altında kendi
-dosyasında tutar, 5 dakikada bir yeniden dener ve depo düzelince değerleri geri taşır.
+Motorun ayar deposu (`~/.claude/plugins/store/kota-bandi_*.json`) NUL baytlarla dolar ya da yarım kalırsa
+bant bunu kendisi onarır: bozuk dosyayı `~/.claude/plugins/data/kota-bandi/bozuk/` altına alır, geçerli
+bir depo yazar, ayarlarınızı yedekten geri yükler ve bir kez bildirir. Birden çok sohbet açıksa onarımı
+yalnız biri yapar.
+
+Onarım başarısız olursa bant çalışmayı sürdürür: her ayarı `~/.claude/plugins/data/kota-bandi/depo/`
+altında kendi dosyasında tutar ve dakikada bir yeniden dener.
 
 Elle onarım:
 
@@ -1001,28 +982,11 @@ Elle onarım:
 </details>
 
 <details>
-<summary><b>Bant neden benim eşiğim yerine <code>Claude %37</code> gösteriyor?</b></summary>
-
-Claude Code kendi eşiğinde kendiliğinden sıkıştırır. Bu eşik sizinkine eşit ya da altındaysa önce
-zaten motor sıkıştıracaktır; bu yüzden bant sormaz, sıkıştırmaz ve motorun eşiğini modelin bağlam
-penceresine oranı olarak gösterir. Bandın devreye girmesini istiyorsanız `autoCompactWindow`
-değerini yükseltin ya da bandın eşiğini motorunkinin altına indirin.
-
-</details>
-
-<details>
-<summary><b>5 saatlik penceresi olmayan planlarda, örneğin Ultra'da çalışır mı?</b></summary>
-
-Evet. Planın biçimi kullanım yanıtından okunur; planda olmayan pencereler hiç çizilmez. Abonelik
-planı adları asla gösterilmez.
-
-</details>
-
-<details>
 <summary><b>Claude Code'u yavaşlatır mı, model çağırır mı?</b></summary>
 
-Model çağırmaz. Kullanım servisine tüm sohbetlerde en çok 2 dakikada bir sorulur; sohbet boşta
-kaldıkça arka plan işleri seyrekleşir ve bellekteki kümeler sınırlıdır (`hooks/kaynak.ts`).
+Bant model çağırmaz; yalnız sıkıştırma sırasında, kim başlatırsa başlatsın, özeti Claude Code
+modele yazdırır. Bant 5 saniyelik tek bir zamanlayıcıyla çalışır ve sohbet boş kaldıkça seyrekleşir.
+Sayılar [Kaynak kullanımı](#kaynak-kullanımı) bölümündedir.
 
 </details>
 
@@ -1031,18 +995,21 @@ kaldıkça arka plan işleri seyrekleşir ve bellekteki kümeler sınırlıdır 
 <details open>
 <summary><b>Bandın okuduğu, gönderdiği ve sakladığı</b></summary>
 
-- **Model çağrısı yok, telemetri yok.**
+- **Bandın kendi model çağrısı yok, telemetri yok.** Sıkıştırmada özeti Claude Code modele yazdırır.
 - **Ağ:** `api.anthropic.com/api/oauth/usage` (uygulamanın kendi "Plan usage limits" panelinin
-  verisi), tüm sohbetlerde en çok 2 dakikada bir, oturumun kendi kimlik bilgisiyle; mod bu bilgiyi
-  hiç görmez. `127.0.0.1` yalnız Kadran çalışıyorsa. İki adres de `plugin.json` içinde bildirilir
-  (`network.hosts`).
+  verisi), oturumun kendi kimlik bilgisiyle; mod bu bilgiyi hiç görmez. Tüm sohbetler birlikte en çok
+  2 dakikada bir sorar; ayrıca sohbet açılınca ya da yeniden yüklenince (son 20 saniyede
+  sorulmadıysa) ve bant yeniden açılınca (son 5 saniyede sorulmadıysa) bir kez daha sorulur. `127.0.0.1` yalnız Kadran çalışıyorsa. İki adres de `plugin.json` içinde bildirilir
+  (`network.hosts`). Bağlamın kesin sayımı `/context` komutundaki gibi Claude Code üzerinden yapılır:
+  araç ve bellek dosyası başına bir token sayım isteği gider, bu istekler token harcamaz.
 - **Kadran jetonu:** Kadran'ın `baglanti.json` dosyasından okunur (`KADRAN_DIZINI`,
   `CETVEL_DIZINI`, sonra `%LOCALAPPDATA%\Kadran`, sonra `%LOCALAPPDATA%\Cetvel`), yalnız bellekte
   tutulur; asla günlüğe yazılmaz, çizilmez, saklanmaz. Adres her zaman `http://127.0.0.1:<port>`.
-  Bant Kadran'a sohbet kimliğini değil, karmasını gönderir.
+  Bant Kadran'a sohbet kimliğinin kendisini değil, ondan üretilen özet kodu (hash) gönderir.
 - **Yazılan dosyalar:** `~/.claude/plugins/store/` altındaki motor deposu, yedek klasör
-  `~/.claude/plugins/data/kota-bandi/` (kullanım yanıtının anahtar adları ve türleri dahil; değer
-  ya da jeton asla) ve yukarıdaki ortak klasör.
+  `~/.claude/plugins/data/kota-bandi/` (kullanım yanıtının anahtar adları, türleri ve
+  limit çeşitleri dahil; kullanım değerleriniz ya da jeton asla) ve `~/.claude/plugins/data/claude-auto-compact/kota-tahmin.json`. Sonuncusu
+  tahmindir; Claude Pixel Office de aynısını gösterebilsin diye yazılır.
 - **Abonelik planı adları asla gösterilmez.**
 
 </details>
@@ -1058,22 +1025,24 @@ olmadan bant tek başına çalışır.
 <details>
 <summary><b>Bant Kadran ile ne yapar</b></summary>
 
-Kadran çalışıyorsa bant bağlı her havuzu dolan payıyla listeler, 10 saniyede bir yoklar
-(ETag/304), zaten okuduğu Claude değerlerini ona gönderir ve yalnız bir sohbet sorsun diye 2
-dakikalık plan sorgusundan önce kira alır. Servis susarsa bant bekleme süresini artırır (5–60
+Kadran çalışıyorsa bant, bağlı her platformu kullanılan oranla listeler, servisi 10 saniyede
+bir yoklar (ETag/304) ve zaten okuduğu Claude değerlerini ona gönderir. Plan sorgusunu yalnız bir
+sohbet yapsın diye önce Kadran'dan sırayı alır. Servis susarsa bant bekleme süresini artırır (5-60
 sn), bölümü soluklaştırır ve 10 dakika sonra kaldırır.
 
 </details>
 
 ## İlişkili projeler
 
-- [Claude Pixel Office](https://github.com/yigityildiz0/claude-pixel-office): otomatik sıkıştırma
-  ayarını ve tahmini bu bantla paylaşır.
+- [Claude Pixel Office](https://github.com/yigityildiz0/claude-pixel-office): bu bandın
+  tahminini okur, ikisi aynı hızı gösterir.
 - [Kadran](https://github.com/yigityildiz0/kadran): diğer platformlar için isteğe bağlı yerel
   kullanım servisi.
 - [usage-quota](https://github.com/anantraghunath/claude-code-usage-quota-mod): özgün mod.
 
 ## Kaldırma
+
+Terminalde (sohbete değil):
 
 ```
 claude plugin uninstall kota-bandi@claude-usage-band
@@ -1084,8 +1053,8 @@ Ardından açık sohbetlerde `/reload-plugins` çalıştırın.
 <details>
 <summary><b>Kalan dosyaları silmek</b></summary>
 
-`~/.claude/plugins/data/kota-bandi/` elle silinebilir. Piksel Ofis hâlâ kullanıyorsa
-`~/.claude/plugins/data/claude-auto-compact/` klasörünü bırakın.
+`~/.claude/plugins/data/kota-bandi/` elle silinebilir. Claude Pixel Office kullanmıyorsanız
+`~/.claude/plugins/data/claude-auto-compact/` klasörünü de silebilirsiniz.
 
 </details>
 
@@ -1097,6 +1066,15 @@ Bkz. [AGENTS.md](AGENTS.md). Depo kökünden:
 claude plugin validate --strict .
 claude plugin test .
 ```
+
+<details>
+<summary><b>Görünüme göre sürüm zip'leri</b> (bakımcılar için)</summary>
+
+`python scripts/paketle.py` her `gorunum` değeri için o değeri varsayılan yapan ayrı bir zip
+üretir (`dist/kota-bandi-<gorunum>-<sürüm>.zip`; `dist/` depoya girmez). `python
+scripts/paketle.py hepsi` yalnız o görünümü üretir.
+
+</details>
 
 ## Lisans
 

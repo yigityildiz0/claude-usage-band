@@ -19,6 +19,7 @@ export type Ewma = {
   range?: { p10?: number; p50?: number; p90?: number }
 }
 export type Snapshot = {
+  /** the window the % is read against: the one Claude compacts in, as its own context bar reads it */
   window: number
   tokens: number
   percent: number
@@ -33,24 +34,30 @@ export type Snapshot = {
   pace?: Record<string, PaceOf>
   /** per window kind: Cetvel's EWMA pace, when it runs and has one for this window */
   ewma?: Record<string, Ewma>
-  /** the minute it was taken in: redraws countdowns at least once a minute */
-  minute?: number
   /** window kinds the plan does not have (Ultra: no 5 hour one): never drawn, never forecast */
   absent?: string[]
   /** a plan answer has been read (so a reading that is long old is worth saying is old) */
   hasPlan?: boolean
   /** the reading's age is not known (read from the session at load, unchanged since) */
   isAgeUnknown?: boolean
-  /** the engine's own auto-compact threshold as a % of the window, when it says one */
+  /** the engine's own auto-compact threshold as a % of `window`, when it says one */
   engineAt?: number
-  /** Claude's own compaction window in tokens, when it is smaller than the model's `window` (its context bar reads against this one) */
-  claudeWindow?: number
-  /** this chat's tokens as a % of `claudeWindow`: the figure Claude's own context bar shows */
-  claudePercent?: number
+  /** the model's own window, where Claude compacts in a smaller one (`window` is then that smaller one) */
+  modelWindow?: number
+  /** the context could not be read yet: said so, never drawn as an empty one */
+  isContextMissing?: boolean
 }
 
-/** auto compact: on or off, and the context % that sets it off (kept for every chat) */
-export type AutoCompact = { isOn: boolean; at: number | null }
+/**
+ * auto compact in this chat: on or off, and the context % that sets it off. `isOwn`: a person chose the %;
+ * without it the band follows Claude's own threshold, and the % stands only where Claude names none
+ */
+export type AutoCompact = { isOn: boolean; at: number | null; isOwn?: boolean }
+
+/** who started a compaction: Claude at its threshold, the band, a person's /compact, or another mod */
+export type CompactedBy = 'claude' | 'bant' | 'elle' | 'mod'
+/** the compactions heard since the chat opened: this conversation's last one, and how many subagents had their own */
+export type Compactions = { last?: { at: number; by: CompactedBy; before?: number; after?: number }; agents: number }
 
 /** what holds auto compact back in a chat: an ask (or "after my next compact"), or a compaction that left it past the % */
 export type Hold = {
@@ -61,8 +68,6 @@ export type Hold = {
   waitsSince?: number
   /** when it got stuck: a turn ending 5 minutes later tries again */
   stuckSince?: number
-  /** stuck because no compaction would start (not because one left the context past the %) */
-  failed?: boolean
 }
 
 /** how the band shows: detailed breakdown, compact bars, or a single-line status strip */
@@ -106,10 +111,13 @@ declare module 'claude-code' {
   interface PluginState {
     'kota-bandi': {
       snapshot: Snapshot | null
+      /** set once the mod has written its values for this conversation: missing, the engine started the state over */
+      seat: string
       isOn: boolean
       view: View
       lang: UiLang
       isCompacting: boolean
+      compactions: Compactions
       autoCompact: AutoCompact
       /** the choice the band is asking for: the context was already past a new % */
       autoAsk: { at: number; percent: number } | null
