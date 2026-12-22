@@ -1,9 +1,10 @@
 // Compaction: when this conversation is compacted, by whom, and what the band says of it.
 //
 // One owner, one threshold, one scale. Claude compacts a conversation by itself at its own threshold (mid-turn too);
-// the band only adds an earlier one a person chose. So the % in force is the smaller of the two, both of the window
-// Claude compacts in (baglam.ts). Until a person chooses a % the band follows Claude's and starts nothing. Where
-// Claude names no threshold (its auto compact is off), the band's own % stands, 75 unless chosen.
+// the band only adds an earlier one. So the % in force is the smaller of the two, both of the window Claude compacts
+// in (baglam.ts). Until a person chooses a % the band follows Claude's and starts nothing, unless userConfig
+// `otoEsik` names a default: that one fires only as a turn ends. Where Claude names no threshold (its auto compact
+// is off), the band's own % stands: the chosen one, else `otoEsik`, else 75.
 //
 // What holds the band back: an unanswered ask (at most a minute), a compaction that already ran, or could not start,
 // with the context still past the % (it would only repeat; dropping below clears it, and a turn ending 5 minutes on
@@ -35,7 +36,7 @@ import {
   updateHold,
 } from './durum'
 import { stringsOf } from './dil'
-import { AT_DEFAULT, SCALE, isOwnRecord, keyOf, onWindow, storedOf } from './esik'
+import { AT_DEFAULT, SCALE, isClaudesRecord, isOwnRecord, keyOf, onWindow, storedOf } from './esik'
 import { get as keepGet, set as keepSet } from './kalici'
 import { forgetBreakdown, refresh } from './okuma'
 
@@ -49,29 +50,43 @@ export const AT_MIN = 15
 export const AT_MAX = 95
 const AT_STEP = 5
 
+/** userConfig `otoEsik`: the % for a chat where no person chose one; 0 or anything outside AT_MIN..AT_MAX is none. */
+export function parseAutoDefault(v: unknown): number | undefined {
+  const n = typeof v === 'string' ? Number(v) : v
+  return typeof n === 'number' && n >= AT_MIN && n <= AT_MAX ? Math.round(n) : undefined
+}
+
 export const clampAt = (v: number | null | undefined): number =>
   typeof v !== 'number' || !Number.isFinite(v) ? AT_DEFAULT : Math.min(AT_MAX, Math.max(AT_MIN, Math.round(v)))
 
 // Claude's own threshold in % of the window it compacts in, undefined when it compacts nothing by itself
 let engineAt: number | undefined
 
-/** Who compacts first, and at what %: Claude at its own threshold, or the band at the one a person chose. */
-export type Leader = { by: 'claude' | 'bant'; at: number }
+/**
+ * Who compacts first, and at what %: Claude at its own threshold, or the band at the one a person chose or, where
+ * nobody did, at the userConfig default (`isDefault`).
+ */
+export type Leader = { by: 'claude' | 'bant'; at: number; isDefault?: boolean }
 export function leaderOf(auto: AutoCompact, engine: number | undefined): Leader {
-  const own = clampAt(auto.at)
-  if (engine === undefined || !Number.isFinite(engine)) return { by: 'bant', at: own }
+  // a person's % press, to Claude's own too, always stands over the default
+  const preset = auto.isOwn === true || auto.isClaudes === true ? undefined : proc.autoDefault
+  const own = preset ?? clampAt(auto.at)
+  const band: Leader = { by: 'bant', at: own, ...(preset !== undefined ? { isDefault: true } : {}) }
+  if (engine === undefined || !Number.isFinite(engine)) return band
   const claude = Math.round(engine)
-  return auto.isOwn === true && own < claude ? { by: 'bant', at: own } : { by: 'claude', at: claude }
+  return (auto.isOwn === true || preset !== undefined) && own < claude ? band : { by: 'claude', at: claude }
 }
 
 // The backup: where Claude comes first the band waits, but once the context is this many points past Claude's
 // threshold and still nothing compacted (an engine process started on an older setting, its refill breaker...), the
 // band compacts at a turn's end. Nothing is asked of a backup.
 const ENGINE_GRACE = 10
-/** The % the band itself fires at. */
-function triggerOf(auto: AutoCompact): { at: number; isBackup: boolean } {
+/** The % the band itself fires at, and whether only a turn's end may fire it. */
+function triggerOf(auto: AutoCompact): { at: number; isBackup: boolean; atTurnEndOnly: boolean } {
   const lead = leaderOf(auto, engineAt)
-  return lead.by === 'claude' ? { at: lead.at + ENGINE_GRACE, isBackup: true } : { at: lead.at, isBackup: false }
+  return lead.by === 'claude'
+    ? { at: lead.at + ENGINE_GRACE, isBackup: true, atTurnEndOnly: true }
+    : { at: lead.at, isBackup: false, atTurnEndOnly: lead.isDefault === true }
 }
 
 let settleUntil = 0
@@ -81,6 +96,13 @@ let isCompactingLocal = false
 // the band's own auto compact is what runs (a typed /compact is told from a person's by this)
 let isBandCompacting = false
 let lastPercent = 0
+
+// The default % alone: what the last compaction left (the % at the first reply after it). The fixed load (tools,
+// skills, instructions) may sit at or past the % on its own, where compacting again frees nothing and would repeat
+// at every turn's end; so the default waits for this much new context on top (never past AT_MAX).
+const DEFAULT_ROOM = 15
+let floorPercent = 0
+let takesFloor = false
 
 async function markCompacted($: EngineInterface): Promise<void> {
   settleUntil = Math.max(settleUntil, (await $.clock.now()) + SETTLE_MS)
@@ -159,6 +181,7 @@ async function noteCompacted($: EngineInterface, by: CompactedBy, before?: numbe
 /** The reply total, at each reading. It goes blank when the chat is compacted or cleared (also where no event says so). */
 export async function noteTotal($: EngineInterface, tokens: number | undefined): Promise<void> {
   if (tokens !== undefined) {
+    if (awaitsReply) takesFloor = true
     hadReply = true
     awaitsReply = false
     return
@@ -286,6 +309,10 @@ function autoCompactNow($: EngineInterface, attempt = 1, way: Way = canCompactDi
  */
 export async function watchAuto($: EngineInterface, percent: number, engine: number | undefined): Promise<void> {
   lastPercent = Number.isFinite(percent) ? percent : 0
+  if (takesFloor) {
+    takesFloor = false
+    floorPercent = lastPercent
+  }
   engineAt = engine
   await fireIfPast($, false)
 }
@@ -320,8 +347,10 @@ async function fireIfPast($: EngineInterface, isTurnEnd: boolean): Promise<void>
     await setHold($, { stuck: false })
   }
   if (isReplying() || isCompactingLocal || awaitsReply || now < settleUntil) return
-  // the backup only at a turn's end: Claude had that turn to compact and did not
-  if (trigger.isBackup && !isTurnEnd) return
+  // the backup only at a turn's end (Claude had that turn to compact and did not), and so the default %
+  if (trigger.atTurnEndOnly && !isTurnEnd) return
+  // the default % only: the last compaction left too little new to be worth another
+  if (trigger.atTurnEndOnly && !trigger.isBackup && pct < Math.min(AT_MAX, Math.round(floorPercent) + DEFAULT_ROOM)) return
   const t = stringsOf(proc.lang)
   $.ui.toast(trigger.isBackup ? t.engineLateToast(pct, trigger.at - ENGINE_GRACE) : t.autoTriggeredToast(pct, trigger.at))
   autoCompactNow($)
@@ -329,17 +358,18 @@ async function fireIfPast($: EngineInterface, isTurnEnd: boolean): Promise<void>
 
 // ---- the setting: one per chat ---------------------------------------------------------
 //
-// A new chat opens with it on, following Claude; a chat reopened, or the app restarted, gets back its own; after
-// /clear the chat goes on under a new id, unannounced, and keeps what the old one had. The record says who set the %
-// (`kaynak`) and that it is a share of the window Claude compacts in (`olcek`): one kept before 0.11 was a share of
-// the model's window, and is brought to the new scale once both windows are known.
+// A new chat opens with it on, following Claude (or at the userConfig default); a chat reopened, or the app
+// restarted, gets back its own; after /clear the chat goes on under a new id, unannounced, and keeps what the old one
+// had. The record says who set the % (`kaynak`; by a press with no % it is Claude's own) and that it is a share of the
+// window Claude compacts in (`olcek`): one kept before 0.11 was a share of the model's window, and is brought to the
+// new scale once both windows are known. The default is never written into a record.
 let isOldScale = false
 
 async function saveAuto($: EngineInterface, next: AutoCompact): Promise<void> {
-  const clean: AutoCompact = { isOn: next.isOn, at: next.isOwn ? clampAt(next.at) : AT_DEFAULT, ...(next.isOwn ? { isOwn: true } : {}) }
+  const clean: AutoCompact = { isOn: next.isOn, at: next.isOwn ? clampAt(next.at) : AT_DEFAULT, ...(next.isOwn ? { isOwn: true } : next.isClaudes ? { isClaudes: true } : {}) }
   isOldScale = false
   await updateAutoCompact($, () => clean)
-  await keepSet($, keyOf(await thisChat($)), { isOn: clean.isOn, at: clean.at, kaynak: clean.isOwn ? 'elle' : 'varsayılan', olcek: SCALE, t: await $.clock.now() })
+  await keepSet($, keyOf(await thisChat($)), { isOn: clean.isOn, at: clean.isClaudes ? null : clean.at, kaynak: clean.isOwn || clean.isClaudes ? 'elle' : 'varsayılan', olcek: SCALE, t: await $.clock.now() })
 }
 
 export async function loadAuto($: EngineInterface): Promise<void> {
@@ -349,15 +379,18 @@ export async function loadAuto($: EngineInterface): Promise<void> {
   const was = await readAutoCompact($)
   const saved = storedOf(await keepGet($, keyOf(id)))
   proc.chat = id
+  floorPercent = 0
+  takesFloor = false
   // a /clear in this process: the new id has nothing yet, so the old chat's setting goes on (a saved chat resumed
   // without a record of its own opens as any chat does)
   if (previous !== undefined && !saved && !proc.isResumed) {
     // (a setting nobody touched needs no record)
-    if (!isOldScale && (was.isOwn || !was.isOn)) await saveAuto($, was)
+    if (!isOldScale && (was.isOwn || was.isClaudes || !was.isOn)) await saveAuto($, was)
   } else {
     const isOwn = saved !== undefined && isOwnRecord(saved)
     isOldScale = isOwn && saved?.olcek !== SCALE
-    await updateAutoCompact($, () => ({ isOn: saved?.isOn ?? true, at: isOwn ? clampAt(saved!.at) : AT_DEFAULT, ...(isOwn ? { isOwn: true } : {}) }))
+    const isClaudes = saved !== undefined && isClaudesRecord(saved)
+    await updateAutoCompact($, () => ({ isOn: saved?.isOn ?? true, at: isOwn ? clampAt(saved!.at) : AT_DEFAULT, ...(isOwn ? { isOwn: true } : isClaudes ? { isClaudes: true } : {}) }))
   }
   // the same chat after a reload keeps its ask and what holds it back
   if ((await readHold($)).chat === id) return
@@ -374,7 +407,8 @@ export async function rescaleAuto($: EngineInterface, window: number, modelWindo
   const auto = await readAutoCompact($)
   if (!auto.isOwn) return
   const at = onWindow(clampAt(auto.at), modelWindow, window)
-  await saveAuto($, at > AT_MAX ? { isOn: auto.isOn, at: null } : { isOn: auto.isOn, at, isOwn: true })
+  // past Claude's: it follows Claude, and where a default is set that older choice still stands over it
+  await saveAuto($, at > AT_MAX ? { isOn: auto.isOn, at: null, ...(proc.autoDefault !== undefined ? { isClaudes: true } : {}) } : { isOn: auto.isOn, at, isOwn: true })
 }
 
 // Serialize interactive mutations so rapid clicks never race or drop steps
@@ -392,7 +426,7 @@ export function stepAt($: EngineInterface, direction: -1 | 1): Promise<void> {
     const next = direction < 0 ? Math.ceil(lead.at / AT_STEP) * AT_STEP - AT_STEP : Math.floor(lead.at / AT_STEP) * AT_STEP + AT_STEP
     const at = Math.min(AT_MAX, Math.max(AT_MIN, next))
     if (at === lead.at) return
-    await saveAuto($, engineAt !== undefined && at >= Math.round(engineAt) ? { isOn: true, at: null } : { isOn: true, at, isOwn: true })
+    await saveAuto($, engineAt !== undefined && at >= Math.round(engineAt) ? { isOn: true, at: null, isClaudes: true } : { isOn: true, at, isOwn: true })
     // stepping with −/+ updates the visible % immediately: no toast unless already past it
     await askIfPast($, false)
   })

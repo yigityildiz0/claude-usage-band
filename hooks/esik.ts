@@ -32,6 +32,9 @@ export function storedOf(v: unknown): StoredAuto | undefined {
 export const isOwnRecord = (stored: StoredAuto): boolean =>
   stored.at !== null && (stored.kaynak === 'elle' || (stored.kaynak === undefined && stored.at !== AT_DEFAULT))
 
+/** Whether a press chose Claude's own threshold here (a person's choice with no % of its own). */
+export const isClaudesRecord = (stored: StoredAuto): boolean => stored.at === null && stored.kaynak === 'elle'
+
 /** A % of the model's window as a % of the smaller one Claude compacts in (it may come out past 100). */
 export const onWindow = (at: number, modelWindow: number, window: number): number => Math.round((at * modelWindow) / window)
 

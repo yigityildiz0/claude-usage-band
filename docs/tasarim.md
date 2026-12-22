@@ -1,6 +1,6 @@
 # Tasarım notları
 
-Sürüm 0.11.0. Bandın neyi, hangi sırayla ve hangi genişlikte gösterdiğini; kodun nasıl bölündüğünü ve neden böyle olduğunu anlatır.
+Sürüm 0.12.1. Bandın neyi, hangi sırayla ve hangi genişlikte gösterdiğini; kodun nasıl bölündüğünü ve neden böyle olduğunu anlatır.
 Sıkıştırma kuralları README'nin [Otomatik sıkıştırma](../README.md#otomatik-sıkıştırma) bölümündedir.
 
 ## Üç yanıt
@@ -23,7 +23,7 @@ Bant üç soruyu bir bakışta yanıtlamak için vardır. Ayrıntılı görünü
 ## Bağlam ve sıkıştırma eşiği
 
 - Bütün bağlam yüzdeleri **Claude'un sıkıştırma penceresinin** payıdır; Claude'un kendi çubuğuyla aynı sayı. Model penceresi daha büyükse ikisi de yazılır: `433k · model 1M` (dar yerde yalnız `433k`).
-- Bantta **tek eşik** yazar: kişi seçmediyse `Claude %92` (soluk), seçtiyse `%75`. Seçilen eşik masaüstü ve mobil uygulamada çubukta çentik olarak da görünür; terminalde çizilmez.
+- Bantta **tek eşik** yazar: kişi seçmediyse `Claude %92` (soluk), seçtiyse `%75`. Seçilen eşik masaüstü ve mobil uygulamada çubukta çentik olarak da görünür; terminalde çizilmez. `otoEsik` ayarlıysa (15-95) seçim yapılmamış sohbette o yüzde geçerlidir ve yalnız tur bitince sıkıştırır.
 - `−` bir alt 5'in katına iner, `+` Claude'unkine varınca ona uyar ve soluklaşır.
 - Son sıkıştırma tek satırdır: `Son sıkıştırma 09:00 (Claude) · 367k → 96k · alt ajanlarda 1 sıkıştırma`.
 

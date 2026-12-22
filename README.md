@@ -281,6 +281,7 @@ Then run `/reload-plugins` in open chats.
 |---|---|---|
 | `dil` (language) | `tr`, `en`, `otomatik` (follows Claude Code's `language` setting, then `LC_ALL` / `LC_MESSAGES` / `LANG`, then the system locale) | `tr` |
 | `gorunum` (band view) | `hafta` weekly window · `hafta-model` weekly + a model's own weekly counter · `hepsi` every window of the plan · `baglam` context only | `hafta` |
+| `otoEsik` (default auto-compact %) | `0` off · `15`-`95`: in chats where you chose nothing, the band compacts past this % as a turn ends | `0` |
 
 The context fill is always shown. Forecasts and warnings follow the windows that are shown.
 
@@ -337,6 +338,12 @@ The numbers are examples. The choice belongs to one chat, moves in steps of 5 fr
 the smaller of the two percentages always wins. If Claude Code's own auto-compact is off, there is no
 threshold to follow, so the band compacts at 75% unless you choose another percentage or switch it
 off.
+
+**A default of your own.** The table above is with the plugin option `otoEsik` off (`0`, the default). Set it
+to 15-95 and every chat where you chose nothing is compacted past that %, **only as a turn ends**. A switch or a
+`−`/`+` press in a chat always wins, and Claude Code's own threshold stays as the safety net. After a compaction
+the band waits for 15 points of new context before acting on the default again, so a heavy fixed load (tools,
+skills, instructions) cannot make every turn compact. A turn you interrupted is not followed by it.
 
 ```mermaid
 flowchart TD
@@ -817,6 +824,7 @@ Ardından açık sohbetlerde `/reload-plugins` çalıştırın.
 |---|---|---|
 | `dil` | `tr`, `en`, `otomatik` (Claude Code'un `language` ayarı, sonra `LC_ALL` / `LC_MESSAGES` / `LANG`, sonra sistem yerel ayarı) | `tr` |
 | `gorunum` (bant görünümü) | `hafta` haftalık pencere · `hafta-model` haftalık + bir modelin haftalık sayacı · `hepsi` planın tüm pencereleri · `baglam` yalnız bağlam | `hafta` |
+| `otoEsik` (varsayılan sıkıştırma eşiği) | `0` kapalı · `15`-`95`: seçim yapmadığınız sohbetlerde bant bu yüzde geçilince tur sonunda sıkıştırır | `0` |
 
 Bağlam doluluğu her zaman görünür. Tahminler ve uyarılar gösterilen pencereleri izler.
 
@@ -871,6 +879,13 @@ Code bunu kendiliğinden yapar. Siz daha erken bir nokta istemedikçe bant buna 
 Sayılar örnektir. Seçim yalnız o sohbet içindir, %15 ile %95 arasında 5'er adımla değişir ve iki
 yüzdeden küçük olanı geçerlidir. Claude Code'un kendi otomatik sıkıştırması kapalıysa uyulacak bir
 eşik yoktur; o durumda bant, siz başka bir yüzde seçmedikçe ya da kapatmadıkça %75'te sıkıştırır.
+
+**Kendi varsayılanınız.** Yukarıdaki tablo `otoEsik` eklenti ayarı kapalıyken (`0`, varsayılan) geçerlidir.
+15-95 arası bir değer verirseniz, seçim yapmadığınız her sohbet o yüzde geçilince, **yalnız tur bitince**
+sıkıştırılır. Sohbetteki anahtar ya da `−`/`+` basışı her zaman üstündür, Claude Code'un kendi eşiği güvenlik ağı
+olarak kalır. Bir sıkıştırmadan sonra bant, varsayılanı yeniden uygulamak için 15 puanlık yeni bağlam birikmesini
+bekler; ağır sabit yük (araçlar, beceriler, talimatlar) her turda yeniden sıkıştırtamaz. Sizin kestiğiniz turun
+ardından başlamaz.
 
 ```mermaid
 flowchart TD

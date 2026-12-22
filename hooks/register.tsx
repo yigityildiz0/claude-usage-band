@@ -20,7 +20,7 @@ import { heal, readSwapped, start } from './dongu'
 import { set as keepSet } from './kalici'
 import { refresh } from './okuma'
 import { parseView } from './plan'
-import { compactionBegins, compactionEnds, watchTurnEnd } from './sikistirma'
+import { compactionBegins, compactionEnds, parseAutoDefault, watchTurnEnd } from './sikistirma'
 import { forgetForecasts, noteTurnEnd, noteTurnStart } from './tempo'
 import type { Mode } from '../types'
 
@@ -56,6 +56,7 @@ async function showBand($: EngineInterface, isShown: boolean): Promise<void> {
 export const register: Register = (on, options) => {
   proc.langSetting = parseLangSetting(options?.dil) ?? 'tr'
   proc.bandView = parseView(options?.gorunum)
+  proc.autoDefault = parseAutoDefault(options?.otoEsik)
   forgetForecasts()
 
   on('session.start', async ($, e, next) => {
@@ -112,7 +113,8 @@ export const register: Register = (on, options) => {
     // the turn is over: auto compact may fire now, never mid-reply
     proc.isBusy = false
     proc.isWorking = false
-    await watchTurnEnd($)
+    // a turn the person interrupted is work in hand: nothing is started on its heels
+    if (!e.isAborted) await watchTurnEnd($)
     return result
   })
 

@@ -144,6 +144,8 @@ export const proc = {
   langSetting: 'tr' as LangSetting,
   /** what the band shows of the plan (userConfig `gorunum`): the weekly window by default */
   bandView: 'hafta' as BandView,
+  /** userConfig `otoEsik`: the auto compact % where no person chose one; none by default */
+  autoDefault: undefined as number | undefined,
   /** the copy that owns the band (sahip.ts); a second copy of the mod does nothing */
   isOwner: true,
   /** a main turn runs (from its events), and what the last draw said of it (a reload in the middle of a turn) */

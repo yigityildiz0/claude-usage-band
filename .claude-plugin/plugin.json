@@ -1,6 +1,6 @@
 {
   "name": "kota-bandi",
-  "version": "0.11.0",
+  "version": "0.12.1",
   "description": "Usage band above the prompt box, in English or Turkish: how much of your plan is left, when it resets and whether it lasts at this pace, for the 5-hour (Max/Pro), weekly and per-model weekly windows. Also context fill, one-click compaction and auto-compact that follows Claude's own threshold unless you choose an earlier one. Detailed, Short and one-line Strip views; optional other-platform quotas through Kadran. A fork of usage-quota 0.1.6.",
   "author": {
     "name": "Yiğit Yıldız (fork); original author Anant Raghunath"
@@ -39,6 +39,12 @@
       "title": "Bant görünümü / Band view",
       "description": "Bantta hangi kota pencereleri görünsün (bağlam doluluğu her zaman görünür): hafta (varsayılan: yalnız haftalık), hafta-model (haftalık + model sayacı, ör. Fable), hepsi (planın tüm pencereleri: 5 saatlik + haftalık + model sayaçları), baglam (yalnız bağlam). / Which quota windows the band shows (context fill is always shown): hafta (default: weekly only), hafta-model (weekly + a model counter, e.g. Fable), hepsi (every window of the plan: 5-hour + weekly + model counters), baglam (context only).",
       "default": "hafta"
+    },
+    "otoEsik": {
+      "type": "number",
+      "title": "Varsayılan sıkıştırma eşiği / Default auto-compact %",
+      "description": "Sizin seçim yapmadığınız sohbetlerde bağlam bu yüzdeyi geçince bant tur sonunda sıkıştırır (15-95). 0: kapalı, Claude'un eşiğine uyulur. / In chats where you chose nothing, the band compacts at a turn's end once the context passes this % (15-95). 0: off, Claude's own threshold is followed.",
+      "default": 0
     }
   }
 }

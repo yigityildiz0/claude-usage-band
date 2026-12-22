@@ -11,7 +11,7 @@
       "name": "kota-bandi",
       "source": "./",
       "description": "Usage band above the prompt box: what is left of the 5-hour, weekly and per-model limits, when they reset and whether they last, plus context fill, one-click compaction and an earlier auto-compact if you choose one. Interface in English or Turkish.",
-      "version": "0.11.0",
+      "version": "0.12.1",
       "license": "MIT",
       "keywords": [
         "usage",

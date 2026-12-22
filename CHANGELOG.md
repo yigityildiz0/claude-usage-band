@@ -3,6 +3,17 @@
 Versions between 0.5.0 and 0.10.4 were not all published; changes whose exact version was not
 recorded are grouped under "0.6.0 to 0.10.0".
 
+## 0.12.1
+
+- **A default auto-compact % of your own (`otoEsik`):** off by default. When you set it (15-95), chats where you
+  chose no % and did not switch auto-compact off are compacted at that % as a turn ends, never mid-turn.
+- After such a compaction the default waits for 15 points of new context on top of what the compaction left, so a
+  heavy fixed load cannot make every turn compact again.
+- A turn you interrupted is not followed by the default compaction.
+
+**Türkçe özet:** Kendi varsayılan sıkıştırma eşiğiniz (`otoEsik`) eklendi; kapalı gelir. Ayarlanırsa yüzde
+seçmediğiniz sohbetler o yüzdede, yalnız tur bitince sıkıştırılır ve sabit yük yüzünden kendini yinelemez.
+
 ## 0.11.0
 
 What you will see:
