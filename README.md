@@ -1,7 +1,7 @@
 <a id="english"></a>
 
 <p align="center">
-  <img src=".claude-plugin/icon.png" width="96" alt="Kota Bandı icon: two green usage bars with a grey pace tick above a blue context bar, on a dark rounded square">
+  <img src="assets/logo.svg" width="112" height="112" alt="Kota Bandı logo: three horizontal quota and context gauges with pace ticks on matte graphite">
 </p>
 
 <h1 align="center">Kota Bandı <sub>(claude-usage-band)</sub></h1>

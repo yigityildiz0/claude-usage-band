@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="512" height="512">
+  <defs>
+    <linearGradient id="ubg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#22242A"/>
+      <stop offset="100%" stop-color="#111216"/>
+    </linearGradient>
+    <linearGradient id="b1" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#22C55E"/>
+      <stop offset="100%" stop-color="#4ADE80"/>
+    </linearGradient>
+    <linearGradient id="b2" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#F97316"/>
+      <stop offset="100%" stop-color="#FBBF24"/>
+    </linearGradient>
+    <linearGradient id="b3" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#06B6D4"/>
+      <stop offset="70%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#A78BFA"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="58" fill="url(#ubg)"/>
+  <rect x="9" y="9" width="238" height="238" rx="57" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="2"/>
+  <!-- Outer subtle display bezel -->
+  <rect x="34" y="54" width="188" height="148" rx="22" fill="#0B0C0F" fill-opacity="0.55" stroke="#FFFFFF" stroke-opacity="0.06" stroke-width="1.5"/>
+  <!-- Bar 1: 5h / Session limit -->
+  <rect x="52" y="76" width="152" height="24" rx="12" fill="#2A2D36"/>
+  <rect x="52" y="76" width="96" height="24" rx="12" fill="url(#b1)"/>
+  <rect x="164" y="72" width="5" height="32" rx="2.5" fill="#F8FAFC"/>
+  <!-- Bar 2: Weekly pace -->
+  <rect x="52" y="116" width="152" height="24" rx="12" fill="#2A2D36"/>
+  <rect x="52" y="116" width="58" height="24" rx="12" fill="url(#b2)"/>
+  <rect x="128" y="112" width="5" height="32" rx="2.5" fill="#F8FAFC"/>
+  <!-- Bar 3: Context window -->
+  <rect x="52" y="156" width="152" height="24" rx="12" fill="#2A2D36"/>
+  <rect x="52" y="156" width="124" height="24" rx="12" fill="url(#b3)"/>
+  <rect x="158" y="156" width="18" height="24" rx="6" fill="#C4B5FD" fill-opacity="0.65"/>
+  <!-- Gloss highlights -->
+  <rect x="58" y="80" width="84" height="4" rx="2" fill="#FFFFFF" fill-opacity="0.28"/>
+  <rect x="58" y="120" width="46" height="4" rx="2" fill="#FFFFFF" fill-opacity="0.26"/>
+  <rect x="58" y="160" width="110" height="4" rx="2" fill="#FFFFFF" fill-opacity="0.28"/>
+</svg>
