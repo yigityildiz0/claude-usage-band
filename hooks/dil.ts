@@ -87,11 +87,6 @@ export function fmtPct(n: number, lang: Lang): string {
   return lang === 'tr' ? `%${v}` : `${v}%`
 }
 
-/** Formats remaining share: TR `%16 kalan`, EN `16% left`. */
-export function fmtLeft(n: number, lang: Lang): string {
-  return lang === 'tr' ? `${fmtPct(n, lang)} kalan` : `${fmtPct(n, lang)} left`
-}
-
 /** Formats the used share, the one way the band counts: TR `%63 doldu`, EN `63% used`. */
 export function fmtUsed(n: number, lang: Lang): string {
   return lang === 'tr' ? `${fmtPct(n, lang)} doldu` : `${fmtPct(n, lang)} used`
@@ -126,6 +121,20 @@ export function formatLimitError(code: string, lang: Lang): string {
   return code
 }
 
+/** The four icon buttons; `open` and `fold` are the same one, in the short and the detailed view. */
+export type Control = 'compact' | 'compacting' | 'open' | 'fold' | 'strip' | 'box'
+
+// Turkish: a clock's "at" follows how its last word is read (10:15 on beş -> 10:15'te, 16:00 on altı -> 16:00'da)
+const AT_UNIT = ['da', 'de', 'de', 'te', 'te', 'te', 'da', 'de', 'de', 'da']
+const AT_TEN = ['da', 'da', 'de', 'da', 'ta', 'de']
+export function trAt(clock: string): string {
+  const m = /(\d\d):(\d\d)$/.exec(clock)
+  if (!m) return clock
+  const n = Number(m[2]) || Number(m[1])
+  return `${clock}'${n % 10 === 0 ? AT_TEN[n / 10] : AT_UNIT[n % 10]}`
+}
+const upper = (s: string, lang: Lang) => s.charAt(0).toLocaleUpperCase(localeTag(lang)) + s.slice(1)
+
 export type Strings = {
   // Command registration & replies
   cmdDescription: string
@@ -138,40 +147,30 @@ export type Strings = {
   modeName: Record<Mode, string>
   langName: Record<LangSetting, string>
 
-  // Controls & view buttons
-  autoCompactLabel: string
-  autoCompactAlt: (isOn: boolean) => string
-  autoCompactShort: (at: number) => string
-  /** the engine's own threshold where it comes first: beside the stepper, and in the strip */
-  engineAtShort: (at: number) => string
-  /** the context % read against Claude's own (smaller) compaction window, as its own bar shows it */
-  autoEngineShort: (at: number) => string
-  compactBtn: string
-  compactingBtn: string
-  btnToCompact: string
-  btnToDetailed: string
-  btnToStrip: string
-  btnStripOpen: string
-  btnStripOpenShort: string
-  stripAlt: (summary: string) => string
-  stepDownLabel: string
-  stepUpLabel: string
-
-  // Ask prompt
-  askLine: (at: number, percent: number) => string
-  askNow: string
-  askNext: string
+  // Controls: the word beside the icon (detailed view), and what it does (the hint, and the name a screen reader says)
+  btnWord: Record<Control, string>
+  btnTip: Record<Control, string>
+  openBand: (summary: string) => string
+  openDetails: (summary: string) => string
 
   // Sections & labels
-  claudeTitle: string
-  claudeHint: string
   contextTitle: string
-  contextFree: (tokensText: string) => string
+  // where Claude compacts by itself, and the room left until then
+  roomNext: string
+  roomOff: string
+  roomFree: (left: string) => string
+  tipNext: string
+  alertNear: (left: string) => string
+  rowCompacts: string
+  rowFree: string
+  compactsAt: (at: string, left: string) => string
+  compactsLeft: (left: string) => string
+  compactsPast: (at: string) => string
+  compactsNext: string
   contextGroups: Record<string, string>
   noLimitsYet: string
   loading: string
   quotaUnavailable: string
-  shortLegend: string
   staleWithAge: (err: string, ageText: string) => string
   staleNoData: (err: string) => string
   staleCompact: (ageText: string) => string
@@ -179,53 +178,32 @@ export type Strings = {
 
   // Windows
   windowLabel: (kind: string) => string
-  windowRowLabel: (kind: string) => string
   windowShortLabel: (kind: string) => string
   windowTinyLabel: (kind: string) => string
   windowAdj: (kind: string) => string
   cetvelWindowLabel: (key: string) => string
   cetvelCellTag: (key: string) => string | undefined
 
-  // Forecast & headlines
-  headlineHit: (when: string) => string
-  headlineOut: (adj: string, runOut: string, reset: string, isRough: boolean) => string
-  headlineNear: (label: string, usedPct: number, reset: string) => string
-  headlineWatch: (label: string, usedPct: number, reset: string) => string
-  headlineOk: (reset: string) => string
-
-  shortHeadlineHit: (clock: string) => string
-  shortHeadlineOut: (adj: string, runOutClock: string, isRough: boolean) => string
-  shortHeadlineNear: (label: string, usedPct: number) => string
-  shortHeadlineWatch: (label: string, usedPct: number, clock: string) => string
-  shortHeadlineOk: string
-
-  bindingHit: (label: string, when: string) => string
-  bindingOut: (usedPct: number, label: string, when: string, isRough: boolean) => string
-  bindingOk: (usedPct: number, label: string) => string
-
-  noteIdle: string
-  noteHit: (leftDur: string) => string
-  noteOut: (when: string, inDur: string, isRough: boolean, leftDur: string) => string
-  noteOk: (projPct: number, isRough: boolean, leftDur: string) => string
-
-  // the three answers of a window, in the fewest words: what is left, when it resets, whether the pace lasts
-  answerLeft: (leftPct: number) => string
-  answerReset: (dur: string) => string
-  answerRunsOut: (clock: string) => string
-  answerLasts: string
+  // Forecast: the one phrase of the plan (`kind` where the band shows more than one window), and the detailed rows
+  headlineHit: (kind: string | undefined, clock: string) => string
+  headlineOut: (kind: string | undefined, clock: string, isRough: boolean) => string
+  headlineNear: (kind: string | undefined) => string
+  headlineWatch: string
+  headlineOk: string
+  tipLeft: (leftPct: number) => string
+  startsNext: string
+  rowLeft: string
+  rowReset: string
+  rowPace: string
+  paceHit: string
+  paceOut: (clock: string, isRough: boolean) => string
+  paceOk: (endUsedPct: number, isRough: boolean) => string
 
   modelWindow: (tokens: string) => string
-  compactedAt: (clock: string, by: string) => string
+  rowLast: string
+  rowAgents: string
   compactedBy: Record<CompactedBy, string>
-  compactedSizes: (before: string, after: string) => string
   compactedAgents: (n: number) => string
-
-  detailNoteIdle: string
-  detailNoteHit: (reset: string) => string
-  // where the pace ends, said after what is left and the reset
-  detailNoteOut: (runOutClock: string, isRough: boolean) => string
-  detailNoteProjected: (endUsedPct: number, isRough: boolean) => string
-  detailNoteReset: (reset: string) => string
 
   earlyToast: (adj: string, runOut: string, reset: string) => string
 
@@ -249,10 +227,6 @@ export type Strings = {
   otherColWeekly: string
   otherColReset: string
   otherExhausted: string
-  otherModels: (models: string) => string
-  otherHintExhaustedReset: (winLabel: string, clock: string, dur: string) => string
-  otherHintExhausted: (winLabel: string) => string
-  otherHintReset: (winLabel: string, clock: string, dur: string) => string
 
   // Strip / summary / warnings / toasts
   twoBandsShort: string
@@ -264,68 +238,59 @@ export type Strings = {
   cmdFailed: string
   compactBusyToast: string
   compactFailedToast: string
-  autoFailedToast: (tries: number) => string
-  autoSkippedToast: string
-  autoStillAboveToast: (percent: number, at: number) => string
-  autoTriggeredToast: (percent: number, at: number) => string
-  // the engine's backup: Claude's own threshold passed by ENGINE_GRACE points with no compaction
-  engineLateToast: (percent: number, engineAt: number) => string
-  autoArmedToast: (at: number) => string
   statusReadError: string
   barAltContext: (pct: number) => string
   barAltLimit: (label: string, usedPct: number) => string
 }
 
 const TR: Strings = {
-  cmdDescription: 'Kota bandını açar/kapatır; görünüm (ayrıntılı, kısa, şerit) veya dil (tr, en, otomatik) seçer',
-  cmdHint: '[ayrıntılı|kısa|şerit|aç|kapat|dil tr|en|otomatik]',
-  cmdUsage: 'Kullanım: /kota (aç/kapat), /kota ayrıntılı, /kota kısa, /kota şerit veya /kota dil tr|en|otomatik',
+  cmdDescription: 'Kota bandını açar/kapatır; görünüm (ayrıntılı, kısa, şerit, kutu) veya dil (tr, en, otomatik) seçer',
+  cmdHint: '[ayrıntılı|kısa|şerit|kutu|aç|kapat|dil tr|en|otomatik]',
+  cmdUsage: 'Kullanım: /kota (aç/kapat), /kota ayrıntılı, /kota kısa, /kota şerit, /kota kutu veya /kota dil tr|en|otomatik',
   cmdModeSet: m => `Kota bandı: ${TR.modeName[m]} görünüm.`,
   cmdLangSet: (setting, active) =>
     setting === 'otomatik'
       ? `Kota bandı dili: otomatik (${active === 'tr' ? 'Türkçe' : 'İngilizce'}).`
       : `Kota bandı dili: ${TR.langName[setting]}.`,
   cmdBandOn: 'Kota bandı açık.',
-  cmdBandOff: 'Kota bandı kapalı. Otomatik sıkıştırma çalışmaya devam eder; geri getirmek için /kota yazın.',
-  modeName: { detayli: 'ayrıntılı', kisa: 'kısa', serit: 'şerit' },
+  cmdBandOff: 'Kota bandı kapalı. Geri getirmek için /kota yazın.',
+  modeName: { detayli: 'ayrıntılı', kisa: 'kısa', serit: 'şerit', kutu: 'kutu' },
   langName: { tr: 'Türkçe', en: 'İngilizce', otomatik: 'otomatik' },
 
-  autoCompactLabel: 'Oto. sıkıştır',
-  autoCompactAlt: on => `Otomatik sıkıştırma ${on ? 'açık' : 'kapalı'}`,
-  autoCompactShort: at => `Oto %${at}`,
-  engineAtShort: at => `Claude %${at}`,
-  autoEngineShort: at => `Oto Claude %${at}`,
-  compactBtn: 'Sıkıştır',
-  compactingBtn: 'Sıkıştırılıyor…',
-  btnToCompact: '▾ Kısa',
-  btnToDetailed: '▴ Ayrıntılı',
-  btnToStrip: '─ Şerit',
-  btnStripOpen: '▴ Aç',
-  btnStripOpenShort: '▴',
-  stripAlt: summary => `Kota bandını aç. ${summary}`,
-  stepDownLabel: '−',
-  stepUpLabel: '+',
+  btnWord: { compact: 'Sıkıştır', compacting: 'Sıkıştırılıyor…', open: 'Ayrıntı', fold: 'Kısa', strip: 'Şerit', box: 'Kutu' },
+  btnTip: {
+    compact: 'Sohbeti şimdi sıkıştır',
+    compacting: 'Sıkıştırılıyor…',
+    open: 'Ayrıntıları aç',
+    fold: 'Kısa görünüme dön',
+    strip: 'Şerit yap: tek ince satır',
+    box: 'Kutu yap: köşede küçük bir özet',
+  },
+  openBand: summary => `Kota bandını aç. ${summary}`,
+  openDetails: summary => `${summary}. Ayrıntıları aç`,
 
-  askLine: (at, percent) => `Bağlam zaten %${percent}, eşik olan %${at} aşıldı. Otomatik sıkıştırma:`,
-  askNow: 'Şimdi',
-  askNext: 'Sonraki sıkıştırma',
-
-  claudeTitle: 'Claude',
-  claudeHint: '· dolan',
   contextTitle: 'Bağlam',
-  contextFree: tok => `· ${tok} boş`,
+  roomNext: 'sırada',
+  roomOff: 'kapalı',
+  roomFree: left => `${left} boş`,
+  tipNext: 'Sıradaki yanıtta sıkıştırılır',
+  alertNear: left => `Sıkıştırmaya ${left} kaldı`,
+  rowCompacts: 'Sıkıştırma',
+  rowFree: 'Boş yer',
+  compactsAt: (at, left) => `${at} · ${left} yer var`,
+  compactsLeft: left => `${left} yer var`,
+  compactsPast: at => `${at} aşıldı · sıradaki yanıtta`,
+  compactsNext: 'sıradaki yanıtta',
   contextGroups: { Messages: 'Mesajlar', Tools: 'Araçlar', Other: 'Diğer' },
   noLimitsYet: 'Kullanım limitleri henüz gelmedi; gelince burada görünür.',
   loading: 'Kota okunuyor…',
   quotaUnavailable: 'Kota okunamadı',
-  shortLegend: '% = dolan kısım',
   staleWithAge: (err, age) => `kota okunamadı (${err}) · veriler ${age} önceki`,
   staleNoData: err => `kota okunamadı (${err})`,
-  staleCompact: age => `bayat (${age})`,
+  staleCompact: age => `${age} önceki veri`,
   staleOld: age => `veriler yenilenemedi · son okuma ${age} önce`,
 
   windowLabel: k => (k === 'five_hour' ? '5 Saat' : k === 'seven_day' ? 'Haftalık' : scopedName(k) ? `Haftalık · ${scopedName(k)}` : k),
-  windowRowLabel: k => (k === 'five_hour' ? '5 saat' : k === 'seven_day' ? 'Haftalık' : scopedName(k) ? `Haftalık · ${scopedName(k)}` : k),
   windowShortLabel: k => (k === 'five_hour' ? '5 Saat' : k === 'seven_day' ? 'Hafta' : scopedName(k) ? `Hafta · ${scopedName(k)}` : k),
   windowTinyLabel: k => (k === 'five_hour' ? '5s' : k === 'seven_day' ? 'Hf' : scopedName(k) ? `Hf·${scopedName(k)}` : k),
   windowAdj: k => (k === 'five_hour' ? '5 saatlik' : k === 'seven_day' ? 'haftalık' : scopedName(k) ? `haftalık ${scopedName(k)}` : k),
@@ -333,48 +298,25 @@ const TR: Strings = {
     ({ '5dk': '5 dk', '5s': '5 sa', gun: 'gün', hafta: 'hafta', ay: 'ay' } as Record<string, string>)[k] ?? k,
   cetvelCellTag: k => (k === '5s' || k === 'hafta' ? undefined : ({ '5dk': '5 dk', gun: 'günlük', ay: 'aylık' } as Record<string, string>)[k]),
 
-  headlineHit: when => `Limite ulaşıldı · açılış ${when}`,
-  headlineOut: (adj, runOut, reset, rough) =>
-    `Bu hızla ${adj} limit ~${runOut} civarı dolar${rough ? ' (tahmini)' : ''} · sıfırlama ${reset}`,
-  headlineNear: (label, usedPct, reset) => `${label} dolmak üzere · %${usedPct} doldu (sıfırlama ${reset})`,
-  headlineWatch: (label, usedPct, reset) => `${label} %${usedPct} doldu · sıfırlama ${reset}`,
-  headlineOk: reset => `Kotan sıfırlanmaya (${reset}) kadar rahatça yeter`,
-
-  shortHeadlineHit: clock => `Limite ulaşıldı · açılış ${clock}`,
-  shortHeadlineOut: (adj, clock, rough) => `Bu hızla ${adj} limit ~${clock} civarı dolar${rough ? ' (tahmini)' : ''}`,
-  shortHeadlineNear: (label, usedPct) => `${label} dolmak üzere · %${usedPct} doldu`,
-  shortHeadlineWatch: (label, usedPct, clock) => `${label} %${usedPct} doldu · sıfırlama ${clock}`,
-  shortHeadlineOk: 'Kotan sıfırlanmaya kadar rahatça yeter',
-
-  bindingHit: (label, when) => `Etkin doluluk %100: ${label} dolu, açılış ${when}`,
-  bindingOut: (usedPct, label, when, rough) =>
-    `Etkin doluluk %${usedPct}: ${label} önce dolar, ${when}${rough ? ' (tahmini)' : ''}`,
-  bindingOk: (usedPct, label) => `Etkin doluluk %${usedPct}: önce ${label} bağlar`,
-
-  noteIdle: 'bir sonraki mesajınla başlar',
-  noteHit: leftDur => `Limite ulaşıldı – ${whole(`${leftDur} sonra sıfırlanır`)}`,
-  noteOut: (when, inDur, rough, leftDur) =>
-    `Bu hızla sıfırlanmadan önce dolar: ${whole(when)} ${whole(`(${inDur} sonra)`)}${rough ? `${NB}(tahmini)` : ''} – ${whole(`${leftDur} sonra sıfırlanır`)}`,
-  noteOk: (projPct, rough, leftDur) =>
-    `Bu hızla sıfırlanmaya kadar en çok %${projPct}${rough ? `${NB}(tahmini)` : ''} – ${whole(`${leftDur} sonra sıfırlanır`)}`,
-
-  answerLeft: left => `%${left} kaldı`,
-  answerReset: dur => `${dur} sonra sıfırlanır`,
-  answerRunsOut: clock => `bu hızla ~${clock} biter`,
-  answerLasts: 'bu hızla yeter',
+  headlineHit: (k, clock) => `${k ? `${upper(TR.windowAdj(k), 'tr')} kota` : 'Kota'} doldu · ${trAt(clock)} yenilenir`,
+  headlineOut: (k, clock, rough) => `${k ? `${upper(TR.windowAdj(k), 'tr')} kota ${clock}` : upper(clock, 'tr')}`.replace(/\d\d:\d\d$/, c => (rough ? `${c} gibi` : trAt(c))) + ' biter',
+  headlineNear: k => `${k ? `${upper(TR.windowAdj(k), 'tr')} kota` : 'Kota'} dolmak üzere`,
+  headlineWatch: 'Az kaldı ama bu hızla yeter',
+  headlineOk: 'Kota bu hızla yeter',
+  tipLeft: left => `%${left} kaldı`,
+  startsNext: 'sonraki mesajla başlar',
+  rowLeft: 'Kalan',
+  rowReset: 'Yenilenme',
+  rowPace: 'Bu hızla',
+  paceHit: 'doldu',
+  paceOut: (clock, rough) => `${rough ? `${whole(clock)} gibi` : trAt(whole(clock))} biter`,
+  paceOk: (end, rough) => `yeter · dönem sonu ~%${end}${rough ? ' (tahmini)' : ''}`,
 
   modelWindow: tok => `model ${tok}`,
-  compactedAt: (clock, by) => `Son sıkıştırma ${whole(clock)} (${by})`,
-  compactedBy: { claude: 'Claude', bant: 'bant', elle: 'elle', mod: 'başka mod' },
-  compactedSizes: (before, after) => `${before} → ${after}`,
-  compactedAgents: n => `alt ajanlarda ${n} sıkıştırma`,
-
-  detailNoteIdle: 'Sonraki mesajla başlar',
-  detailNoteHit: reset => `Tükendi · açılış ${reset}`,
-  detailNoteOut: (clock, rough) => `Bitiş ~${whole(clock)}${rough ? `${NB}(tahmini)` : ''}`,
-  detailNoteProjected: (endUsed, rough) =>
-    `Dönem sonu ~%${endUsed} dolu${rough ? `${NB}(tahmini)` : ''}`,
-  detailNoteReset: reset => `sıfırlama ${reset}`,
+  rowLast: 'Son sıkıştırma',
+  rowAgents: 'Alt ajanlar',
+  compactedBy: { claude: 'Claude', elle: 'elle', mod: 'başka mod' },
+  compactedAgents: n => `${n} sıkıştırma`,
 
   earlyToast: (adj, runOut, reset) =>
     `Erken bitiş uyarısı: bu hızla ${adj} limit ${runOut} civarı dolar; sıfırlanma ${reset}.`,
@@ -397,12 +339,8 @@ const TR: Strings = {
   otherColWeekly: 'Haftalık dolu',
   otherColReset: 'Sıfırlama',
   otherExhausted: 'tükendi',
-  otherModels: m => `Modeller: ${m}`,
-  otherHintExhaustedReset: (w, c, d) => `${w} tükendi · açılış ${c} (${d})`,
-  otherHintExhausted: w => `${w} tükendi`,
-  otherHintReset: (w, c, d) => `${w} sıfırlama ${c} (${d})`,
 
-  twoBandsShort: '2 bant açık',
+  twoBandsShort: '2 kota bandı açık',
   originalEnabled: id =>
     `İki kota bandı açık: özgün usage-quota modunu kapatın. Kalıcı yol: terminalde "claude plugin uninstall ${id}", sonra açık sohbetlerde /reload-plugins.`,
   originalLive: id =>
@@ -414,69 +352,59 @@ const TR: Strings = {
   cmdFailed: 'Kota bandı bu komutu şu an yanıtlayamadı; birkaç saniye sonra yeniden deneyin.',
   compactBusyToast: 'Sıkıştırma başlatılamadı: yanıt sürüyor. Yanıt bitince yeniden deneyin.',
   compactFailedToast: 'Sıkıştırma başlatılamadı. Birkaç saniye sonra yeniden deneyin.',
-  autoFailedToast: n =>
-    `Otomatik sıkıştırma ${n} denemede başlatılamadı; en az 5 dakika sonra, bir yanıt bitince yeniden denenir. Beklemeden Sıkıştır düğmesine basabilirsiniz.`,
-  autoSkippedToast: 'Otomatik sıkıştırma atlandı',
-  autoStillAboveToast: (pct, at) =>
-    `Sıkıştırmadan sonra bağlam hâlâ %${pct}, eşik %${at}: bağlam eşiğin altına inene kadar otomatik sıkıştırma bekler`,
-  autoTriggeredToast: (pct, at) => `Bağlam %${pct}: otomatik sıkıştırılıyor (eşik %${at})`,
-  engineLateToast: (pct, engineAt) => `Claude gecikti (eşiği %${engineAt}, bağlam %${pct}): bant sıkıştırıyor`,
-  autoArmedToast: at => `Otomatik sıkıştırma: bağlam %${at} olunca`,
   statusReadError: 'kota-bandi: kullanım okunamadı, birkaç saniye içinde yeniden denenecek',
   barAltContext: pct => `Bağlam %${pct} doldu`,
   barAltLimit: (label, usedPct) => `${label} %${usedPct} doldu`,
 }
 
 const EN: Strings = {
-  cmdDescription: 'Toggle the usage band, pick a view (detailed, short, strip), or set language (tr, en, auto)',
-  cmdHint: '[detailed|short|strip|on|off|lang tr|en|auto]',
-  cmdUsage: 'Usage: /kota (toggle), /kota detailed, /kota short, /kota strip, or /kota lang tr|en|auto',
+  cmdDescription: 'Toggle the usage band, pick a view (detailed, short, strip, box), or set language (tr, en, auto)',
+  cmdHint: '[detailed|short|strip|box|on|off|lang tr|en|auto]',
+  cmdUsage: 'Usage: /kota (toggle), /kota detailed, /kota short, /kota strip, /kota box, or /kota lang tr|en|auto',
   cmdModeSet: m => `Usage band: ${EN.modeName[m]} view.`,
   cmdLangSet: (setting, active) =>
     setting === 'otomatik'
       ? `Usage band language: auto (${active === 'tr' ? 'Turkish' : 'English'}).`
       : `Usage band language: ${EN.langName[setting]}.`,
   cmdBandOn: 'Usage band shown.',
-  cmdBandOff: 'Usage band hidden. Auto-compact keeps running; run /kota to show it again.',
-  modeName: { detayli: 'detailed', kisa: 'short', serit: 'strip' },
+  cmdBandOff: 'Usage band hidden. Run /kota to show it again.',
+  modeName: { detayli: 'detailed', kisa: 'short', serit: 'strip', kutu: 'box' },
   langName: { tr: 'Turkish', en: 'English', otomatik: 'auto' },
 
-  autoCompactLabel: 'Auto-compact',
-  autoCompactAlt: on => `Auto-compact ${on ? 'on' : 'off'}`,
-  autoCompactShort: at => `Auto ${at}%`,
-  engineAtShort: at => `Claude ${at}%`,
-  autoEngineShort: at => `Auto Claude ${at}%`,
-  compactBtn: 'Compact',
-  compactingBtn: 'Compacting…',
-  btnToCompact: '▾ Short',
-  btnToDetailed: '▴ Details',
-  btnToStrip: '─ Strip',
-  btnStripOpen: '▴ Open',
-  btnStripOpenShort: '▴',
-  stripAlt: summary => `Open usage band. ${summary}`,
-  stepDownLabel: '−',
-  stepUpLabel: '+',
+  btnWord: { compact: 'Compact', compacting: 'Compacting…', open: 'Details', fold: 'Short', strip: 'Strip', box: 'Box' },
+  btnTip: {
+    compact: 'Compact this chat now',
+    compacting: 'Compacting…',
+    open: 'Show the details',
+    fold: 'Back to the short view',
+    strip: 'Strip: one thin line',
+    box: 'Box: a small summary in the corner',
+  },
+  openBand: summary => `Open the usage band. ${summary}`,
+  openDetails: summary => `${summary}. Show the details`,
 
-  askLine: (at, percent) => `Context is already at ${percent}% (above ${at}% threshold). Auto-compact:`,
-  askNow: 'Now',
-  askNext: 'After next compact',
-
-  claudeTitle: 'Claude',
-  claudeHint: '· used',
   contextTitle: 'Context',
-  contextFree: tok => `· ${tok} free`,
+  roomNext: 'next',
+  roomOff: 'off',
+  roomFree: left => `${left} free`,
+  tipNext: 'Compacts on the next reply',
+  alertNear: left => `${left} until compaction`,
+  rowCompacts: 'Compaction',
+  rowFree: 'Free',
+  compactsAt: (at, left) => `${at} · ${left} left`,
+  compactsLeft: left => `${left} left`,
+  compactsPast: at => `past ${at} · next reply`,
+  compactsNext: 'next reply',
   contextGroups: { Messages: 'Messages', Tools: 'Tools', Other: 'Other' },
   noLimitsYet: 'No usage limits yet; they show here as soon as they arrive.',
   loading: 'Reading usage…',
   quotaUnavailable: 'Quota unavailable',
-  shortLegend: '% = share used',
   staleWithAge: (err, age) => `quota unavailable (${err}) · data ${age} old`,
   staleNoData: err => `quota unavailable (${err})`,
-  staleCompact: age => `stale (${age})`,
+  staleCompact: age => `data from ${age} ago`,
   staleOld: age => `data not refreshed · last read ${age} ago`,
 
   windowLabel: k => (k === 'five_hour' ? '5-hour' : k === 'seven_day' ? 'Weekly' : scopedName(k) ? `Weekly · ${scopedName(k)}` : k),
-  windowRowLabel: k => (k === 'five_hour' ? '5-hour' : k === 'seven_day' ? 'Weekly' : scopedName(k) ? `Weekly · ${scopedName(k)}` : k),
   windowShortLabel: k => (k === 'five_hour' ? '5-hour' : k === 'seven_day' ? 'Week' : scopedName(k) ? `Week · ${scopedName(k)}` : k),
   windowTinyLabel: k => (k === 'five_hour' ? '5h' : k === 'seven_day' ? 'Wk' : scopedName(k) ? `Wk·${scopedName(k)}` : k),
   windowAdj: k => (k === 'five_hour' ? '5-hour' : k === 'seven_day' ? 'weekly' : scopedName(k) ? `weekly ${scopedName(k)}` : k),
@@ -484,48 +412,25 @@ const EN: Strings = {
     ({ '5dk': '5m', '5s': '5h', gun: 'day', hafta: 'wk', ay: 'mo' } as Record<string, string>)[k] ?? k,
   cetvelCellTag: k => (k === '5s' || k === 'hafta' ? undefined : ({ '5dk': '5m', gun: 'daily', ay: 'monthly' } as Record<string, string>)[k]),
 
-  headlineHit: when => `Limit reached · resets ${when}`,
-  headlineOut: (adj, runOut, reset, rough) =>
-    `At this pace, ${adj} limit runs out ~${runOut}${rough ? ' (est.)' : ''} · resets ${reset}`,
-  headlineNear: (label, usedPct, reset) => `${label} nearly out · ${usedPct}% used (resets ${reset})`,
-  headlineWatch: (label, usedPct, reset) => `${label} ${usedPct}% used · resets ${reset}`,
-  headlineOk: reset => `On track: quota lasts comfortably until reset (${reset})`,
-
-  shortHeadlineHit: clock => `Limit reached · resets ${clock}`,
-  shortHeadlineOut: (adj, clock, rough) => `At this pace, ${adj} limit runs out ~${clock}${rough ? ' (est.)' : ''}`,
-  shortHeadlineNear: (label, usedPct) => `${label} nearly out · ${usedPct}% used`,
-  shortHeadlineWatch: (label, usedPct, clock) => `${label} ${usedPct}% used · resets ${clock}`,
-  shortHeadlineOk: 'Quota on track until reset',
-
-  bindingHit: (label, when) => `Effective use 100%: ${label} exhausted, resets ${when}`,
-  bindingOut: (usedPct, label, when, rough) =>
-    `Effective use ${usedPct}%: ${label} runs out first, ${when}${rough ? ' (est.)' : ''}`,
-  bindingOk: (usedPct, label) => `Effective use ${usedPct}%: ${label} binds first`,
-
-  noteIdle: 'starts on your next message',
-  noteHit: leftDur => `Limit reached – ${whole(`resets in ${leftDur}`)}`,
-  noteOut: (when, inDur, rough, leftDur) =>
-    `Runs out before reset at this pace: ${whole(when)} ${whole(`(in ${inDur})`)}${rough ? `${NB}(est.)` : ''} – ${whole(`resets in ${leftDur}`)}`,
-  noteOk: (projPct, rough, leftDur) =>
-    `At most ${projPct}% used by reset${rough ? `${NB}(est.)` : ''} – ${whole(`resets in ${leftDur}`)}`,
-
-  answerLeft: left => `${left}% left`,
-  answerReset: dur => `resets in ${dur}`,
-  answerRunsOut: clock => `at this pace out ~${clock}`,
-  answerLasts: 'on track',
+  headlineHit: (k, clock) => `${k ? `${upper(EN.windowAdj(k), 'en')} quota` : 'Quota'} full · resets ${clock}`,
+  headlineOut: (k, clock, rough) => `${k ? `${upper(EN.windowAdj(k), 'en')} quota runs` : 'Runs'} out ${rough ? 'around ' : ''}${clock}`,
+  headlineNear: k => `${k ? `${upper(EN.windowAdj(k), 'en')} quota` : 'Quota'} almost full`,
+  headlineWatch: 'Little left, but it lasts',
+  headlineOk: 'Quota lasts at this pace',
+  tipLeft: left => `${left}% left`,
+  startsNext: 'starts on your next message',
+  rowLeft: 'Left',
+  rowReset: 'Resets',
+  rowPace: 'At this pace',
+  paceHit: 'full',
+  paceOut: (clock, rough) => `runs out ${rough ? 'around ' : ''}${whole(clock)}`,
+  paceOk: (end, rough) => `lasts · ~${end}% at reset${rough ? ' (est.)' : ''}`,
 
   modelWindow: tok => `model ${tok}`,
-  compactedAt: (clock, by) => `Last compaction ${whole(clock)} (${by})`,
-  compactedBy: { claude: 'Claude', bant: 'band', elle: 'by hand', mod: 'another mod' },
-  compactedSizes: (before, after) => `${before} → ${after}`,
-  compactedAgents: n => `${n} in subagents`,
-
-  detailNoteIdle: 'Starts on next message',
-  detailNoteHit: reset => `Limit reached · opens ${reset}`,
-  detailNoteOut: (clock, rough) => `Runs out ~${whole(clock)}${rough ? `${NB}(est.)` : ''}`,
-  detailNoteProjected: (endUsed, rough) =>
-    `~${endUsed}% used at reset${rough ? `${NB}(est.)` : ''}`,
-  detailNoteReset: reset => `resets ${reset}`,
+  rowLast: 'Last compaction',
+  rowAgents: 'Subagents',
+  compactedBy: { claude: 'Claude', elle: 'by hand', mod: 'another mod' },
+  compactedAgents: n => `${n} compaction${n === 1 ? '' : 's'}`,
 
   earlyToast: (adj, runOut, reset) =>
     `Early limit warning: at this pace the ${adj} limit runs out around ${runOut}; resets ${reset}.`,
@@ -548,12 +453,8 @@ const EN: Strings = {
   otherColWeekly: 'Weekly used',
   otherColReset: 'Reset',
   otherExhausted: '100% used',
-  otherModels: m => `Models: ${m}`,
-  otherHintExhaustedReset: (w, c, d) => `${w} exhausted · opens ${c} (${d})`,
-  otherHintExhausted: w => `${w} exhausted`,
-  otherHintReset: (w, c, d) => `${w} resets ${c} (${d})`,
 
-  twoBandsShort: '2 bands on',
+  twoBandsShort: '2 usage bands on',
   originalEnabled: id =>
     `Two usage bands are on: remove the original usage-quota mod. Run "claude plugin uninstall ${id}" in terminal, then /reload-plugins in open chats.`,
   originalLive: id =>
@@ -565,14 +466,6 @@ const EN: Strings = {
   cmdFailed: 'The usage band could not answer this command right now; try again in a few seconds.',
   compactBusyToast: 'Could not start compaction: a reply is in progress. Try again once it finishes.',
   compactFailedToast: 'Could not start compaction. Try again in a few seconds.',
-  autoFailedToast: n =>
-    `Auto-compact could not start in ${n} attempts; it tries again when a reply ends, at least 5 minutes from now. To compact without waiting, press Compact.`,
-  autoSkippedToast: 'Auto-compact skipped',
-  autoStillAboveToast: (pct, at) =>
-    `Context is still at ${pct}% after compacting (threshold ${at}%): auto-compact will wait until context drops below the threshold`,
-  autoTriggeredToast: (pct, at) => `Context at ${pct}%: auto-compacting (threshold ${at}%)`,
-  engineLateToast: (pct, engineAt) => `Claude is late (its threshold ${engineAt}%, context ${pct}%): the band compacts`,
-  autoArmedToast: at => `Auto-compact armed: at ${at}% context`,
   statusReadError: 'kota-bandi: could not read usage, retrying in a few seconds',
   barAltContext: pct => `Context ${pct}% used`,
   barAltLimit: (label, usedPct) => `${label} ${usedPct}% used`,

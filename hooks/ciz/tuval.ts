@@ -1,12 +1,10 @@
 // The canvas: everything the views draw from, read and worked out once per draw, so a view is only its layout.
 import type { ElementTable, EngineInterface, ResolveInput } from 'claude-code'
 
-import type { AutoCompact, Category, Compactions, OtherPlatform, Snapshot, View } from '../../types'
+import type { Category, Compactions, OtherPlatform, Snapshot, View } from '../../types'
 import { originalLine } from '../ayarlar'
-import { fmtPct, fmtUsed, stringsOf, type Lang } from '../dil'
+import { fmtPct, stringsOf, type Lang } from '../dil'
 import {
-  readAutoAsk,
-  readAutoCompact,
   readCompacting,
   readCompactions,
   readOriginal,
@@ -15,12 +13,27 @@ import {
   readUiLang,
   readView,
 } from '../durum'
-import { leaderOf, type Leader } from '../sikistirma'
 import { binding, type Forecast, type Level } from '../tahmin'
 import { forecastsOf } from '../tempo'
 import { BUFFER, BUFFER_CELL, SWATCH, TRACK_CELL, TRACK_FILL_SVG, fillLevel, order, staleLine, tokens, type Segment } from './parcalar'
 
 export type ShownCategory = Category & { color: string }
+
+/** Where Claude compacts by itself: under it, in the last tenth before it, past it; or that it does not. */
+export type Room = { state: 'ok' | 'near' | 'past' | 'off'; at: string; left: string }
+
+// the last tenth before Claude's threshold is said in the warning colour
+const NEAR = 0.9
+
+function roomOf(snap: Snapshot, engine: number | undefined): Room | undefined {
+  if (snap.isContextMissing) return undefined
+  if (engine === undefined) return snap.isAutoOff ? { state: 'off', at: '', left: '' } : undefined
+  const at = (engine / 100) * amount(snap.window)
+  if (at <= 0) return undefined
+  const used = amount(snap.tokens)
+  const left = Math.round(at - used)
+  return { state: left <= 0 ? 'past' : used >= at * NEAR ? 'near' : 'ok', at: tokens(at), left: tokens(Math.max(0, left)) }
+}
 
 export type Canvas = {
   Box: ElementTable['Box']
@@ -28,6 +41,11 @@ export type Canvas = {
   Button: ElementTable['Button']
   /** the app's surfaces draw the bars as Svg; the terminal has none and draws them in line glyphs */
   Svg: ElementTable<'desktop'>['Svg'] | undefined
+  /**
+   * What a Button may hold: 'card' (the desktop: drawings and all, and a hint under the pointer), 'cells' (the terminal:
+   * boxes of text), 'text' (the phone and the editor draw a card's name alone, so there it holds text)
+   */
+  button: 'card' | 'cells' | 'text'
   t: ReturnType<typeof stringsOf>
   lang: Lang
   now: number
@@ -44,10 +62,6 @@ export type Canvas = {
   list: Forecast[]
   limits: Forecast[]
   bind: Forecast | undefined
-  auto: AutoCompact
-  /** who compacts first and at what %; none where nobody does by itself */
-  lead: Leader | undefined
-  ask: { at: number; percent: number } | null
   isCompactingNow: boolean
   compacted: Compactions
   others: { others: OtherPlatform[]; isStale: boolean } | null
@@ -56,9 +70,8 @@ export type Canvas = {
   stale: { text: string; short: string | undefined } | undefined
   context: {
     percent: number
-    /** how full it is, as text (and short); says so where it is not known */
+    /** how full it is, as text; "?" where it is not known */
     used: string
-    usedShort: string
     alt: string
     level: Level
     /** the window the % is of, as text, and with the model's own where that is larger */
@@ -68,8 +81,9 @@ export type Canvas = {
     isKnown: boolean
     shown: ShownCategory[]
     segments: Segment[]
-    /** where the band compacts before Claude does, on the bar */
+    /** where Claude compacts by itself, a notch on the bar */
     marker: number | undefined
+    room: Room | undefined
   }
 }
 
@@ -81,19 +95,19 @@ const BAR_ORDER = ['Messages', 'Tools', 'Other']
 const barRank = (c: Category) => (c.kind === 'used' ? Math.max(0, BAR_ORDER.indexOf(c.name)) : c.kind === 'buffer' ? 3 : 4)
 
 /** Reads the state (the draw's subscriptions) and works the canvas out; undefined before the first reading. */
-export async function canvasOf($: EngineInterface, e: ResolveInput & { props: { bodyColumns?: number; maxRows?: number } }): Promise<Canvas | undefined> {
+export async function canvasOf($: EngineInterface, e: ResolveInput & { props: object }): Promise<Canvas | undefined> {
   const snap = await readSnapshot($)
   if (!snap) return undefined
   const mode = await readView($)
   const lang = await readUiLang($)
-  const auto = await readAutoCompact($)
   const orig = await readOriginal($)
   const now = await $.clock.now()
   const { Box, Text, Button } = $.ui.resolve(e)
   const svg = e.surface !== 'terminal' ? $.ui.resolve(e).Svg : undefined
   const Svg = typeof svg === 'function' ? svg : undefined
-  const columns = typeof e.props.bodyColumns === 'number' && Number.isFinite(e.props.bodyColumns) ? e.props.bodyColumns : 80
-  const maxRows = typeof e.props.maxRows === 'number' && Number.isFinite(e.props.maxRows) ? Math.max(1, e.props.maxRows) : 40
+  const site = e.props as { bodyColumns?: number; maxRows?: number }
+  const columns = typeof site.bodyColumns === 'number' && Number.isFinite(site.bodyColumns) ? site.bodyColumns : 80
+  const maxRows = typeof site.maxRows === 'number' && Number.isFinite(site.maxRows) ? Math.max(1, site.maxRows) : 40
 
   const list = forecastsOf(snap, now)
   const percent = Math.min(100, amount(snap.percent))
@@ -115,20 +129,19 @@ export async function canvasOf($: EngineInterface, e: ResolveInput & { props: { 
       return runs
     }, [])
   const engine = typeof snap.engineAt === 'number' && Number.isFinite(snap.engineAt) ? snap.engineAt : undefined
-  // Claude compacts at its own threshold whether the band's switch is on or off
-  const lead = auto.isOn ? leaderOf(auto, engine) : engine !== undefined ? { by: 'claude' as const, at: Math.round(engine) } : undefined
   const t = stringsOf(lang)
   const tag = window > 0 ? tokens(window) : ''
+  const room = roomOf(snap, engine)
   const isMissing = snap.isContextMissing === true
   return {
-    Box, Text, Button, Svg, t, lang, now, maxRows, mode, snap, auto, lead, list,
+    Box, Text, Button, Svg, t, lang, now, maxRows, mode, snap, list,
     innerWidth: Math.max(20, Math.floor(columns)),
     glyph: Svg ? 0.8 : 1,
+    button: e.surface === 'terminal' ? 'cells' : e.surface === 'desktop' && Svg ? 'card' : 'text',
     HOST_HIDE: Svg ? 0 : 4,
     gap: Svg ? 0.5 : 1,
     limits: [...list].sort((a, b) => order(a.kind) - order(b.kind)),
     bind: binding(list),
-    ask: await readAutoAsk($),
     isCompactingNow: await readCompacting($),
     compacted: await readCompactions($),
     others: await readOthers($),
@@ -136,17 +149,18 @@ export async function canvasOf($: EngineInterface, e: ResolveInput & { props: { 
     stale: staleLine(snap, now, lang, list.length > 0),
     context: {
       percent: Math.round(percent),
-      used: isMissing ? t.contextMissing : fmtUsed(Math.round(percent), lang),
-      usedShort: isMissing ? '?' : fmtPct(Math.round(percent), lang),
+      used: isMissing ? '?' : fmtPct(Math.round(percent), lang),
       alt: isMissing ? `${t.contextTitle}: ${t.contextMissing}` : t.barAltContext(Math.round(percent)),
-      level: fillLevel(percent),
+      // where Claude says when it compacts, that is what "full" means; else by how much is used
+      level: room && room.state !== 'off' ? (room.state === 'ok' ? 0 : 1) : fillLevel(percent),
       tag,
       tagLong: tag && amount(snap.modelWindow) > 0 ? `${tag} · ${t.modelWindow(tokens(snap.modelWindow!))}` : tag,
       free: tokens(free),
       isKnown: window > 0 && !isMissing,
       shown,
       segments,
-      marker: lead?.by === 'bant' ? lead.at : undefined,
+      marker: isMissing ? undefined : engine,
+      room,
     },
   }
 }

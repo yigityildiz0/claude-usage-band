@@ -1,127 +1,158 @@
 import type { EngineInterface, RenderElement } from 'claude-code'
 
-// The strip (`serit`): one row, freeing the space above the prompt. It says the window that binds first (what is
-// used, what is left, when it resets, whether the pace lasts), then the other window and the context, as far as they
-// fit; one press opens the last view again.
+// The two folded views: the strip (`serit`), one thin line of signs and numbers in the middle of the row, and the box (`kutu`), a small chip at the
+// right edge. Either is one button from end to end: a press opens the last open view again.
 import { setMode } from '../ayarlar'
-import { fmtPct, fmtUsed } from '../dil'
 import { isScoped } from '../plan'
-import { duration, leftOf, runOutShown, shortClock, usedOf, type Forecast, type Level } from '../tahmin'
-import { askView, colsOf } from './ortak'
+import type { Level } from '../tahmin'
+import { alertsOf, gaugesOf, statusOf, type Alert, type Gauge, type Note } from './gosterge'
+import { GLYPH, fillSvg, type IconName } from './ikon'
+import { colsOf, icon, iconCells, space, underline } from './ortak'
 import { LIT, MUTED, TEXT_STATUS } from './parcalar'
 import type { Canvas } from './tuval'
 
-type Piece = { text: string; level: Level; isMuted?: boolean }
-type Tier = { lead: Piece; rest: Piece[]; cue: string; isWhole?: true }
+type Tone = Level | 'muted' | 'text'
+/** One part of the line: a word, a sign, a gauge bent round, or room. */
+type Part = { text: string; tone: Tone; isStrong?: boolean } | { icon: IconName } | { ring: Gauge } | { room: number }
 
-const SEP = ' · '
+// room between parts: as wide as asked on a card, whole spaces in a run of text
+const spaces = (c: Canvas, room: number): number => Math.max(1, Math.round(room / c.glyph))
+const colsOfPart = (c: Canvas, p: Part): number =>
+  'text' in p ? colsOf(c, p.text) : 'room' in p ? (c.button === 'card' ? p.room : spaces(c, p.room) * c.glyph) : c.button === 'card' ? iconCells(c) : 1
+const widthOf = (c: Canvas, parts: Part[]): number => parts.reduce((sum, p) => sum + colsOfPart(c, p), 0)
+const toneOf = (tone: Tone): string => (tone === 'muted' ? MUTED : tone === 'text' ? 'text' : TEXT_STATUS[tone])
 
-/** What is left, when it resets, and whether the pace lasts: the short words for one window. */
-function answers(c: Canvas, f: Forecast): string[] {
-  const { t, lang, now } = c
-  if (f.status !== 'ok' && f.status !== 'out') return []
-  return [
-    t.answerLeft(leftOf(f)),
-    t.answerReset(duration(f.resetsAt - now, lang)),
-    f.status === 'out' ? t.answerRunsOut(shortClock(runOutShown(f, now), now, lang)) : t.answerLasts,
-  ]
+/** The parts as a Button holds them: a card of drawings on the desktop, else a run of text. */
+function drawn(c: Canvas, parts: Part[]): RenderElement[] {
+  const { Box, Text, Svg } = c
+  const isCard = c.button === 'card' && Svg !== undefined
+  return parts.map(p => {
+    if ('text' in p) return <Text size="footnote" tabular color={toneOf(p.tone)} {...(p.isStrong ? { weight: 'semibold' as const } : {})} wrap="truncate-end">{p.text}</Text>
+    if ('room' in p) return isCard ? <Box width={p.room} flexShrink={0} /> : <Text>{' '.repeat(spaces(c, p.room))}</Text>
+    if ('icon' in p) return isCard ? icon(c, p.icon, 12) : <Text color={MUTED}>{GLYPH[p.icon]}</Text>
+    return isCard ? (
+      <Box width={2} height={1} alignItems="center" justifyContent="center" flexShrink={0}>
+        <Svg alt="" source={fillSvg(p.ring.icon, p.ring.percent, p.ring.level, 16)} width={16} height={16} />
+      </Box>
+    ) : (
+      <Text color={TEXT_STATUS[p.ring.level]}>{GLYPH[p.ring.icon]}</Text>
+    )
+  })
 }
 
-/** From the richest wording to the tiniest: the first that fits is drawn, so the strip never wraps onto a second row. */
-function tiers(c: Canvas): Tier[] {
-  const { t, lang, now, bind, limits, stale, context } = c
-  const full = t.btnStripOpen
-  const tiny = t.btnStripOpenShort
-  const ctx: Piece = { text: `${t.contextTitle} ${context.used}`, level: context.level, isMuted: context.level === 0 }
-  const ctxShort: Piece = { ...ctx, text: `${t.contextTitle} ${context.usedShort}` }
-  if (!bind) {
-    const ctxLead: Tier[] = [
-      { lead: ctx, rest: [], cue: full },
-      { lead: ctxShort, rest: [], cue: tiny },
-      { lead: { text: context.usedShort, level: context.level }, rest: [], cue: tiny },
-    ]
-    return stale ? [{ lead: { text: t.quotaUnavailable, level: 1 }, rest: [ctx], cue: full }, ...ctxLead] : ctxLead
-  }
-  const name = t.windowTinyLabel(bind.kind)
-  const lead: Piece = { text: `${name} ${fmtUsed(usedOf(bind), lang)}`, level: bind.level }
-  const said = answers(c, bind).map((text, i): Piece => ({ text, level: i === 2 && bind.status === 'out' ? 1 : 0, isMuted: !(i === 2 && bind.status === 'out') }))
-  const other = limits.find(x => x.kind !== bind.kind && x.status !== 'idle' && !isScoped(x.kind))
-  const otherPiece = (isFull: boolean): Piece[] =>
-    other ? [{ text: `${t.windowTinyLabel(other.kind)} ${isFull ? fmtUsed(usedOf(other), lang) : fmtPct(usedOf(other), lang)}`, level: other.level }] : []
-  const list: Tier[] = []
-  if (said.length > 0) list.push({ lead, rest: [...said, ...otherPiece(true), ctx], cue: full, isWhole: true }, { lead, rest: [...said, ctx], cue: full, isWhole: true })
-  if (other) {
-    const until = bind.status !== 'idle' && Number.isFinite(bind.resetsAt) ? ` (${duration(bind.resetsAt - now, lang)})` : ''
-    list.push({ lead: { ...lead, text: `${lead.text}${until}` }, rest: [...otherPiece(true), ctx], cue: full }, { lead, rest: [...otherPiece(false), ctx], cue: full })
-  }
-  // no room for all three: whichever presses (the run-out, else the reset) before the short context
-  if (said.length > 0 && !other) {
-    const [left, reset, pace] = said as [Piece, Piece, Piece]
-    const key = bind.status === 'out' ? pace : reset
-    for (const rest of [[left, key, ctxShort], [key, ctxShort]]) list.push({ lead, rest, cue: full }, { lead, rest, cue: tiny })
-    if (bind.status === 'ok') list.push({ lead: { ...lead, text: `${lead.text} (${duration(bind.resetsAt - now, lang)})` }, rest: [ctxShort], cue: tiny })
-  }
-  list.push(
-    { lead, rest: [ctx], cue: full },
-    { lead, rest: [ctxShort], cue: tiny },
-    { lead, rest: [], cue: tiny },
-    { lead: { ...lead, text: `${name} ${fmtPct(usedOf(bind), lang)}` }, rest: [], cue: tiny },
-  )
-  return list
+/** The plan's running windows and the context; a model's own counter stays in the open views. */
+function folded(c: Canvas): Gauge[] {
+  const all = gaugesOf(c).filter(g => !g.f || !isScoped(g.f.kind))
+  const running = all.filter(g => g.f?.status !== 'idle')
+  const shown = running.length > 1 ? running : all
+  // alone, a window needs no name
+  return shown.length > 2 ? shown : shown.map(g => ({ ...g, tiny: undefined }))
 }
+
+/** All of it in words, for a screen reader. */
+const summaryOf = (gauges: Gauge[], alerts: Alert[]): string => [...gauges.map(g => g.said), ...alerts.map(a => a.text)].join(' · ')
+
+// a sign of its own only where something needs an eye: else the numbers' colours say it
+const sign = (c: Canvas, level: Level, alerts: Alert[]): Part[] => (alerts.some(a => a.level > 0) ? [{ text: '▲', tone: level }, { room: space(c, 's') }] : [])
 
 export function strip($: EngineInterface, c: Canvas): RenderElement {
-  const { Box, Text, Button, Svg, t, lang, mode, bind, limits, warn, stale, lead, context, innerWidth, HOST_HIDE } = c
-  const avail = Math.max(16, innerWidth - HOST_HIDE)
-  const pad = Svg ? 4 : 2
-  const widthOf = (tier: Tier) => colsOf(c, `● ${[tier.lead, ...tier.rest].map(p => p.text).join(SEP)}  ${tier.cue}`) + pad
-  // at the right edge: what is wrong with the figures (said at any width that holds it), and where the band compacts
-  // (a wide row only: it never takes the room of an answer)
-  const alarm = [warn ? t.twoBandsShort : undefined, stale?.short].filter(Boolean).join(SEP)
-  const at = lead ? (lead.by === 'claude' ? t.autoEngineShort(lead.at) : t.autoCompactShort(lead.at)) : ''
-  const both = [alarm, at].filter(Boolean).join(SEP)
-  const all = tiers(c)
-  const fits = (x: Tier, beside: string) => widthOf(x) + (beside ? colsOf(c, beside) + 3 : 0) <= avail
-  const pick = (beside: string, from: Tier[]) => {
-    const tier = from.find(x => fits(x, beside))
-    return tier ? { tier, right: beside } : undefined
+  const { Box, Button, t, bind } = c
+  const gauges = folded(c)
+  const alerts = alertsOf(c)
+  const level = statusOf(c, alerts)
+  const width = c.innerWidth - c.HOST_HIDE
+  const lead = bind?.kind ?? 'context'
+  const plan = alerts.find(a => a.about === 'plan')
+  // the plan's alert stands by the window it is about, in the place of its reset; the context's own number says the rest
+  const noteOf = (g: Gauge): Note | undefined => (plan && g.key === lead ? { text: plan.text, level: plan.level } : g.note)
+  const one = (g: Gauge, hasNote: boolean): Part[] => {
+    const note = hasNote ? noteOf(g) : undefined
+    return [
+      { icon: g.icon }, { room: space(c, 'xs') },
+      ...(g.tiny ? [{ text: g.tiny, tone: 'muted' } as const, { room: space(c, 'xs') }] : []),
+      { text: g.pct, tone: g.level, isStrong: true },
+      ...(note ? [{ room: space(c, 'm') }, ...(note.icon ? [{ icon: note.icon }, { room: 0.25 }] : []), { text: note.text, tone: note.level > 0 ? note.level : 'muted' } as const] : []),
+    ]
   }
-  const { tier, right } =
-    pick(both, all.filter(x => x.isWhole)) ?? (alarm ? pick(alarm, all) : undefined) ?? pick('', all) ?? { tier: all[all.length - 1]!, right: '' }
-  // (nothing whole to say: the threshold still stands beside what fits, where there is room)
-  const beside = right || (both && fits(tier, both) ? both : '')
-  const level = Math.max(bind?.level ?? 0, context.level, warn || stale ? 1 : 0) as Level
-  const dot = bind && (bind.status === 'hit' || (bind.status === 'out' && bind.level > 0)) ? '▲' : '●'
-
-  // the whole of it in words, for a screen reader and the pointer
-  const others = limits.filter(x => x.kind !== bind?.kind && x.status !== 'idle' && !isScoped(x.kind)).slice(0, 1)
-  const summary = [
-    ...(bind ? [bind, ...others].map(f => `${t.windowLabel(f.kind)} ${fmtUsed(usedOf(f), lang)}`) : stale ? [t.quotaUnavailable] : []),
-    `${t.contextTitle} ${context.used}`,
-    ...(warn ? [t.twoBandsShort] : []),
-  ].join(SEP)
-
-  return (
-    <Box key="stripRoot" flexDirection="column">
-      {askView($, c)?.row}
-      <Box key="stripRow" flexDirection="row" justifyContent="space-between" alignItems="center" columnGap={1} paddingRight={HOST_HIDE}>
-        <Box key="stripChip" flexDirection="row" alignItems="center" flexShrink={1} minWidth={0} hover={{ backgroundColor: LIT }}>
-          <Button key="show" plain autoFocus label={t.stripAlt(summary)} hover={{ backgroundColor: LIT }} onPress={() => void setMode($, mode.last)}>
-            <Text color={TEXT_STATUS[level]}>{`${dot} `}</Text>
-            <Text weight="semibold" size="footnote" tabular color={TEXT_STATUS[tier.lead.level]}>{tier.lead.text}</Text>
-            {tier.rest.flatMap(p => [
-              <Text size="footnote" color={MUTED}>{SEP}</Text>,
-              <Text size="footnote" tabular color={p.level > 0 ? TEXT_STATUS[p.level] : p.isMuted ? MUTED : 'text'}>{p.text}</Text>,
-            ])}
-            <Text size="footnote" color={MUTED}>{`  ${tier.cue}`}</Text>
-          </Button>
-        </Box>
-        {beside ? (
-          <Box flexShrink={0}>
-            <Text size="footnote" color={warn || stale ? TEXT_STATUS[1] : MUTED} tabular>{beside}</Text>
+  const line = (shown: Gauge[], hasNote: (g: Gauge) => boolean): Part[] => [...sign(c, level, alerts), ...shown.flatMap((g, i) => [...(i > 0 ? [{ room: space(c, 'xl') }] : []), ...one(g, hasNote(g))])]
+  // from the whole line to the shortest: the first that fits, so it never takes a second row
+  const lines = [line(gauges, () => true), line(gauges, g => g.key === lead), line(gauges, () => false), line(gauges.filter(g => g.key === lead), () => false)]
+  const cue: Part[] = [{ room: space(c, 'l') }, { icon: 'open' }]
+  const rest: Part[] = alerts.filter(a => a.about === 'data' || a.about === 'run').flatMap(a => [{ room: space(c, 'xl') }, { text: a.text, tone: a.level > 0 ? a.level : 'muted' } as const])
+  const fits = (left: Part[], right: Part[]) => widthOf(c, left) + widthOf(c, right) + 1 <= width
+  const left = lines.find(x => fits(x, [...rest, ...cue])) ?? lines.find(x => fits(x, cue)) ?? lines[3]!
+  const right = [...(fits(left, [...rest, ...cue]) ? rest : []), ...cue]
+  const summary = summaryOf(gauges, alerts)
+  const open = () => void setMode($, c.mode.last)
+  if (c.button === 'card') {
+    // The arrow is a button of its own, with no figure in it: an app that stopped an idle chat's process repeats the
+    // press once the chat is back, but only on a button that still reads the same.
+    const arrow = widthOf(c, cue)
+    const line = [...left, ...right.slice(0, -cue.length)]
+    return (
+      <Box key="stripRow" width={width} flexDirection="row" alignItems="center">
+        <Button key="show" plain autoFocus label={t.openBand(summary)} onPress={open}>
+          <Box width={Math.floor((width + widthOf(c, line) - arrow) / 2)} height={1} flexDirection="row" alignItems="center" justifyContent="flex-end">
+            {drawn(c, line)}
           </Box>
-        ) : null}
+        </Button>
+        <Box key="openSpot" flexShrink={0}>
+          <Button key="open" plain label={t.btnTip.open} onPress={open}>
+            <Box width={arrow} height={1} flexDirection="row" alignItems="center">{drawn(c, cue)}</Box>
+          </Button>
+          {underline(c, arrow - iconCells(c), iconCells(c))}
+        </Box>
+      </Box>
+    )
+  }
+  const free = width - widthOf(c, left) - widthOf(c, right)
+  return (
+    <Box key="stripRow" width={width}>
+      <Button key="show" plain autoFocus label={t.openBand(summary)} onPress={open}>
+        {/* (the terminal's line is filled to its end, so a click anywhere on it lands) */}
+        {drawn(c, [...left, { room: c.button === 'cells' ? Math.max(1, Math.floor(free)) : 1 }, ...right])}
+      </Button>
+    </Box>
+  )
+}
+
+/** What the box shows: the window that binds first and the context, two gauges at most. */
+export function boxGauges(c: Canvas): Gauge[] {
+  const all = folded(c)
+  return all.filter(g => !g.f || g.key === (c.bind?.kind ?? all[0]!.key))
+}
+
+export function box($: EngineInterface, c: Canvas): RenderElement {
+  const { Box, Button, t } = c
+  const all = folded(c)
+  const gauges = boxGauges(c)
+  const alerts = alertsOf(c)
+  const level = statusOf(c, alerts)
+  const width = c.innerWidth - c.HOST_HIDE
+  const summary = summaryOf(all, alerts)
+  const isAlert = alerts.some(a => a.level > 0)
+  const isCard = c.button === 'card'
+  const parts: Part[] = [
+    ...sign(c, level, alerts),
+    ...gauges.flatMap((g, i): Part[] => [...(i > 0 ? [{ room: space(c, 'm') }] : []), { ring: g }, { room: space(c, 'xs') }, { text: g.pct, tone: g.level > 0 ? g.level : 'text', isStrong: true }]),
+  ]
+  const open = () => void setMode($, c.mode.last)
+  const cells = widthOf(c, parts) + 2 * space(c, 's')
+  return (
+    <Box key="boxRow" width={width} flexDirection="row" justifyContent="flex-end">
+      <Box key="boxChip" flexShrink={0}>
+        <Button key="show" plain autoFocus label={t.openBand(summary)} onPress={open}>
+          {isCard ? (
+            <Box flexDirection="row" alignItems="center" justifyContent="center" width={cells} borderStyle="round" borderColor={isAlert ? TEXT_STATUS[level] : EDGE} hover={{ borderColor: LIT }}>
+              {drawn(c, parts)}
+            </Box>
+          ) : (
+            drawn(c, [{ text: '[ ', tone: 'muted' }, ...parts, { text: ' ]', tone: 'muted' }])
+          )}
+        </Button>
       </Box>
     </Box>
   )
 }
+// the chip's edge, seen on either ground without standing out
+const EDGE = '#858b9980'

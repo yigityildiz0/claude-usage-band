@@ -41,7 +41,27 @@ export async function dataDir($: EngineInterface): Promise<string | undefined> {
   return base
 }
 
-// a key as a file name, reversibly: "autoCompact:abc" -> "autoCompact%3Aabc"
+// Keys no version reads any more (the per-chat auto compact records kept up to 0.12, and the store probe's marks):
+// they are deleted from the store at a start (`tidy`), and never come back from a fallback file or a draft
+const RETIRED = /^(autoCompact|__sonda):/
+const live = (record: Record<string, unknown>) => Object.fromEntries(Object.entries(record).filter(([key]) => !RETIRED.test(key)))
+// a probe's mark this young may be another chat's probe half way
+const PROBE_MS = 60_000
+
+/** Deletes the retired keys the store still holds. A store that fails is left for the next start. */
+export async function tidy($: EngineInterface, now: number): Promise<void> {
+  try {
+    for (const key of await $.store.keys()) {
+      if (!RETIRED.test(key)) continue
+      if (key.startsWith('__sonda:') && now - Number.parseInt(key.slice('__sonda:'.length), 10) < PROBE_MS) continue
+      await $.store.delete(key)
+    }
+  } catch {
+    // nothing said: the next start tries again
+  }
+}
+
+// a key as a file name, reversibly: "scope:abc" -> "scope%3Aabc"
 export const fileOf = (key: string) => `${encodeURIComponent(key).replace(/\*/g, '%2A')}.json`
 const keyOf = (file: string) => decodeURIComponent(file.replace(/\.json$/, ''))
 
@@ -124,7 +144,7 @@ async function filed($: EngineInterface, dir: string, since = -Infinity): Promis
   } catch {
     // no fallback files
   }
-  return out
+  return live(out)
 }
 
 const shortHash = (text: string): string => {
@@ -163,7 +183,7 @@ async function mendFile($: EngineInterface, now: number): Promise<'mended' | 'la
       }
       // (named by what it holds: the same broken file is kept once, however often it is tried)
       await $.fs.write(`${dir}/bozuk/${f.name}.${shortHash(text)}`, text)
-      const { isSet } = await $.fs.write(path, JSON.stringify({ ...older, ...(await filed($, dir)) }, null, 2), { ifVersion: version })
+      const { isSet } = await $.fs.write(path, JSON.stringify({ ...live(older), ...(await filed($, dir)) }, null, 2), { ifVersion: version })
       if (isSet) {
         await markTaken($, dir)
         result = 'mended'

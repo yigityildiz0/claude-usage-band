@@ -10,9 +10,8 @@ import { contextOf, sumGroups, type Sums } from './baglam'
 import { staleLine, tokens } from './ciz/parcalar'
 import { ewmaNow, tick as kadranLook, viewOf, within } from './cetvel'
 import { stringsOf } from './dil'
-import { type Ask, debug, isUnseated, messageOf, proc, readSnapshot, reseat, updateOthers, updateSnapshot } from './durum'
+import { type Ask, debug, isUnseated, loadChat, messageOf, proc, readSnapshot, reseat, updateOthers, updateSnapshot } from './durum'
 import { limitsOf } from './limitler'
-import { loadAuto, noteTotal, rescaleAuto, watchAuto } from './sikistirma'
 import { detailNoteOf, headline, markerOf, shownPercent } from './tahmin'
 import { forecastsOf, isOpeningNow, noteOpened, shareForecast, trackPace, warnEarly } from './tempo'
 
@@ -94,6 +93,7 @@ function seenOf(next: Snapshot, now: number): string {
     Math.round(next.percent),
     next.categories.map(c => [c.name, tokens(c.tokens)]),
     next.engineAt === undefined ? null : Math.round(next.engineAt),
+    next.isAutoOff,
     list.map(f => [f.kind, f.status, f.level, shownPercent(f.percent), Math.round(markerOf(f) ?? -1), detailNoteOf(f, now, proc.lang)]),
     headline(list, now, proc.lang)?.text,
     staleLine(next, now, proc.lang, list.length > 0)?.text,
@@ -137,7 +137,7 @@ export async function refresh($: EngineInterface, ask: Ask = 'no'): Promise<void
       proc.isWorking = false
     }
     const chat = proc.chat
-    await loadAuto($)
+    await loadChat($)
     if (chat !== undefined && chat !== proc.chat) forgetBreakdown()
     let failure: unknown
     const { usage, breakdown: parts } = await readUsage($, now).catch(async error => {
@@ -150,9 +150,7 @@ export async function refresh($: EngineInterface, ask: Ask = 'no'): Promise<void
     // what the chat opened with, before its first turn here (a reopened chat may
     // already carry its last reply's total, so not only while that is blank)
     if (await isOpeningNow($)) noteOpened(Math.max(sumGroups(parts?.categories ?? []).Messages, total ?? 0))
-    if (failure === undefined) await noteTotal($, total)
     const context = contextOf(usage.context, parts, await $.env.get('CLAUDE_AUTOCOMPACT_PCT_OVERRIDE'))
-    await rescaleAuto($, context.window, context.modelWindow)
 
     const { limits, at: limitsAt, error: limitsError, absent, hasPlan, isAgeUnknown } = await limitsOf($, usage.rateLimits, now, ask)
     const pace = await trackPace($, limits, now)
@@ -176,9 +174,9 @@ export async function refresh($: EngineInterface, ask: Ask = 'no'): Promise<void
       ...(hasPlan ? { hasPlan: true as const } : {}),
       ...(isAgeUnknown ? { isAgeUnknown: true as const } : {}),
       ...(context.engineAt !== undefined ? { engineAt: context.engineAt } : {}),
+      ...(context.isAutoOff ? { isAutoOff: true as const } : {}),
       ...(context.isMissing ? { isContextMissing: true as const } : {}),
     }
-    await watchAuto($, context.percent, context.engineAt)
     const seen = seenOf(next, now)
     if (seen !== lastSeen) {
       lastSeen = seen

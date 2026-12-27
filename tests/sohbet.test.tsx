@@ -156,12 +156,12 @@ test('/clear: the same figures as before are written again, never left on "readi
   const w = engine(on)
   await open($)
   await pass(w, 5_000)
-  expect(await texts($)).toMatch(/%2 doldu/)
+  expect(await texts($)).toMatch(/%2/)
 
   // the new conversation reads just as the old one did: nothing "seen" changed, and the state is empty
   w.swap('sohbet-2', {})
   await pass(w, 5_000)
-  expect(await texts($)).toMatch(/%2 doldu/)
+  expect(await texts($)).toMatch(/%2/)
 })
 
 test('/clear in a chat idle for an hour: the new context is on the band within 5 seconds', {}, async ($, on) => {
@@ -169,41 +169,24 @@ test('/clear in a chat idle for an hour: the new context is on the band within 5
   w.ctx = { tokens: 420_000, percent: 42 }
   await open($)
   await pass(w, 5_000)
-  expect(await texts($)).toMatch(/%42 doldu/)
+  expect(await texts($)).toMatch(/%42/)
   for (let i = 0; i < 12; i++) await pass(w, 5 * 60_000)
 
   w.swap('sohbet-2', {})
   await pass(w, 5_000)
-  expect(await texts($)).toMatch(/%2 doldu/)
+  expect(await texts($)).toMatch(/%2/)
 })
 
-test('/clear keeps what a person set: the view, the language, auto compact and its %', {}, async ($, on) => {
+test('/clear keeps what a person set: the view and the language', {}, async ($, on) => {
   const w = engine(on)
   w.ctx = { tokens: 100_000, percent: 10, compactAt: 967_000 }
   await open($)
   await $.command.run({ command: 'kota', args: 'lang en' } as never)
   await $.command.run({ command: 'kota', args: 'short' } as never)
-  const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  await ui.press({ key: 'autoDown' })
-  await ui.unmount()
-  const was = w.state.get('autoCompact')?.value
-  expect(was).toMatchObject({ isOn: true, at: 95, isOwn: true })
-
   w.swap('sohbet-2', { compactAt: 967_000 })
   await pass(w, 5_000)
-  expect(w.state.get('autoCompact')?.value).toMatchObject({ isOn: true, at: 95, isOwn: true })
   expect(w.state.get('view')?.value).toMatchObject({ mode: 'kisa' })
   expect(w.state.get('lang')?.value).toBe('en')
-  expect(w.store()['autoCompact:sohbet-2']).toMatchObject({ isOn: true, at: 95, kaynak: 'elle' })
-})
-
-test('/clear with auto compact on and untouched never keeps it as switched off', {}, async ($, on) => {
-  const w = engine(on)
-  await open($)
-  w.swap('sohbet-2', {})
-  await pass(w, 5_000)
-  expect(w.state.get('autoCompact')?.value).toMatchObject({ isOn: true })
-  expect(w.store()['autoCompact:sohbet-2']).toBeUndefined()
 })
 
 test('/clear with the band hidden: it stays hidden', {}, async ($, on) => {
@@ -224,7 +207,7 @@ test('a reopened chat whose state the engine started over after the set-up is re
   // the same chat, the same figures: only the state is gone
   w.swap('sohbet-1', { tokens: 420_000, percent: 42 })
   await pass(w, 5_000)
-  expect(await texts($)).toMatch(/%42 doldu/)
+  expect(await texts($)).toMatch(/%42/)
 })
 
 test('another model in an idle chat: the % is of the new window within 5 seconds', {}, async ($, on) => {
@@ -235,7 +218,7 @@ test('another model in an idle chat: the % is of the new window within 5 seconds
   w.model = 'model-b'
   w.ctx = { window: 200_000, tokens: 100_000, percent: 50 }
   await pass(w, 5_000)
-  expect(await texts($)).toMatch(/200k.*%50 doldu/)
+  expect(await texts($)).toMatch(/200k.*%50/)
 })
 
 test('a compaction in a long idle chat: the context after it within 5 seconds', {}, async ($, on) => {
@@ -247,7 +230,7 @@ test('a compaction in a long idle chat: the context after it within 5 seconds', 
   await $.session.compact({ trigger: 'manual' } as never)
   w.ctx = { messages: 33_000 }
   await pass(w, 5_000)
-  expect(await texts($)).toMatch(/%5 doldu/)
+  expect(await texts($)).toMatch(/%5/)
 })
 
 for (const [name, broken] of [['full of NUL bytes', NUL], ['cut half way', '{"view":{"mode":"ki'], ['empty', '']] as const) {
@@ -256,12 +239,14 @@ for (const [name, broken] of [['full of NUL bytes', NUL], ['cut half way', '{"vi
       files: {
         [STORE]: broken,
         [`${DATA}/depo/view.json`]: JSON.stringify({ v: { mode: 'kisa', last: 'kisa', t: NOW - 60_000 } }),
-        [`${STORE}.tmp.0837c598`]: JSON.stringify({ 'autoCompact:eski': { isOn: false, at: 60 }, view: { mode: 'serit', last: 'kisa', t: 1 } }),
+        [`${STORE}.tmp.0837c598`]: JSON.stringify({ pace: { eski: 1 }, 'autoCompact:eski': { isOn: false, at: 60 }, view: { mode: 'serit', last: 'kisa', t: 1 } }),
       },
     })
     await open($)
     // the fallback files over the older draft, and the store works again
-    expect(w.store()).toMatchObject({ view: { mode: 'kisa' }, 'autoCompact:eski': { isOn: false, at: 60 } })
+    expect(w.store()).toMatchObject({ view: { mode: 'kisa' }, pace: { eski: 1 } })
+    // a retired record in the draft does not come back
+    expect(w.store()['autoCompact:eski']).toBeUndefined()
     expect(w.state.get('view')?.value).toMatchObject({ mode: 'kisa' })
     // the broken file is kept as it was
     const aside = Object.keys(w.files).filter(p => p.startsWith(`${DATA}/bozuk/`))
@@ -324,7 +309,7 @@ test('missing: a usage read that fails still draws the band, says what is missin
   expect(down).not.toMatch(/%0/)
   isDown = false
   await pass(w, 5_000)
-  expect(await texts($)).toMatch(/%42 doldu/)
+  expect(await texts($)).toMatch(/%42/)
 })
 
 test('missing: a usage read that never answers is given up, and the next one is taken', {}, async ($, on) => {
@@ -336,7 +321,7 @@ test('missing: a usage read that never answers is given up, and the next one is 
   expect(await texts($)).toMatch(/henüz okunamadı/)
   answer = usageOf({ tokens: 420_000, percent: 42 })
   for (let i = 0; i < 3; i++) await pass(w, 5_000)
-  expect(await texts($)).toMatch(/%42 doldu/)
+  expect(await texts($)).toMatch(/%42/)
 })
 
 test('missing: null fields (no 5 hour window, no context, no breakdown) are read as not known', {}, async ($, on) => {
@@ -349,12 +334,13 @@ test('missing: null fields (no 5 hour window, no context, no breakdown) are read
   await pass(w, 5_000)
   const seen = await texts($)
   expect(seen).toMatch(/henüz okunamadı/)
-  expect(seen).toMatch(/%30 doldu/)
+  expect(seen).toMatch(/%30/)
 })
 
-test("disk: the fallback folder's daily sweep never takes the open chat's own file, however old", {}, async ($, on) => {
+test("disk: the fallback files of the old auto compact records age out in the daily sweep", {}, async ($, on) => {
   const files: Record<string, string> = {}
   for (const chat of ['sohbet-1', 'eski']) files[`${DATA}/depo/autoCompact%3A${chat}.json`] = JSON.stringify({ v: { isOn: true, at: 60, kaynak: 'elle' } })
+  files[`${DATA}/depo/view.json`] = JSON.stringify({ v: { mode: 'kisa', last: 'kisa', t: 1 } })
   const w = engine(on, { files, age: 200 * 86_400_000 })
   const removed: string[] = []
   on('process.run', (_, e) => {
@@ -363,8 +349,8 @@ test("disk: the fallback folder's daily sweep never takes the open chat's own fi
   })
   await open($)
   await pass(w, 100_000)
-  expect(removed.some(p => p.endsWith('%3Aeski.json'))).toBe(true)
-  expect(removed.some(p => p.endsWith('%3Asohbet-1.json'))).toBe(false)
+  expect(removed.filter(p => p.includes('autoCompact%3A')).length).toBe(2)
+  expect(removed.some(p => p.endsWith('view.json'))).toBe(false)
 })
 
 test('words: English says "short" everywhere, a failed command answers in the band\'s language', { dil: 'en' }, async ($, on) => {
@@ -375,13 +361,4 @@ test('words: English says "short" everywhere, a failed command answers in the ba
   expect(JSON.stringify(usage)).not.toMatch(/compact/)
   w.isStateDown = true
   expect(JSON.stringify(await $.command.run({ command: 'kota', args: 'short' } as never))).toMatch(/could not answer/)
-})
-
-test("auto compact: an older record's default % came with the switch, not from a person; another % did", {}, async ($, on) => {
-  const w = engine(on, { files: { [STORE]: JSON.stringify({ migrated: true, 'autoCompact:sohbet-1': { isOn: false, at: 75 }, 'autoCompact:sohbet-2': { isOn: true, at: 60 } }) } })
-  await open($)
-  expect(w.state.get('autoCompact')?.value).toEqual({ isOn: false, at: 75 })
-  w.swap('sohbet-2', {})
-  await pass(w, 5_000)
-  expect(w.state.get('autoCompact')?.value).toMatchObject({ isOn: true, at: 60, isOwn: true })
 })

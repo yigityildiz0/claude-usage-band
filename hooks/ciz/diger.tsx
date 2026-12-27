@@ -3,16 +3,16 @@ import type { RenderElement } from 'claude-code'
 // The other platforms Kadran reports, under the detailed view: a table from 64 cells, cards below that, or one line
 // where the height does not hold them.
 import type { OtherPlatform } from '../../types'
-import { fitOthers, otherFull, otherText, poolModels, poolResetWindow, poolSlots, windowCellLabel, windowLabelOf, type Other, type OtherWindow } from '../cetvel'
+import { fitOthers, otherText, poolResetWindow, poolSlots, windowCellLabel, windowLabelOf, type Other, type OtherWindow } from '../cetvel'
 import { fmtPct } from '../dil'
-import { duration, shortClock, spaceDuration } from '../tahmin'
+import { duration, shortClock } from '../tahmin'
 import { usedBar } from './ortak'
 import { MUTED, TEXT_STATUS } from './parcalar'
 import type { Canvas } from './tuval'
 
 // "Diğer platformlar" section width thresholds:
 //   >= 81 : 4-column table (Platform 24 | 5s 18 | Haftalık 18 | Sıfırlama 15, gap 2)
-//   64..80: 3-column table (Platform 24 | 5s 18 | Haftalık 18, reset in hover hint)
+//   64..80: 3-column table (Platform 24 | 5s 18 | Haftalık 18)
 //   42..63: 2-row cards with mini bars
 //   < 42  : 2-row text cards without bars (never wraps out of bounds)
 const OTHER_NAME_W = 24
@@ -51,7 +51,6 @@ function othersLine(c: Canvas): RenderElement {
   const { Box, Text, t, lang, innerWidth, glyph, gap, others: other } = c
   const otherList = listOf(c)
   const fit = fitOthers(otherList, innerWidth, glyph, Boolean(other?.isStale), lang)
-  const full = otherFull(otherList, Boolean(other?.isStale), lang)
   return (
     <Box key="otherSummary" flexDirection="column" marginTop={gap}>
       <Box flexDirection="row" alignItems="center" columnGap={1}>
@@ -64,11 +63,6 @@ function othersLine(c: Canvas): RenderElement {
         {fit.hidden > 0 ? <Text size="footnote" color={MUTED}>{`+${fit.hidden}`}</Text> : null}
         {fit.hasNote ? <Text size="footnote" color={MUTED}>{t.otherStaleNote}</Text> : null}
       </Box>
-      {fit.hidden > 0 || (other?.isStale && !fit.hasNote) ? (
-        <Box display="none" hover={{ display: 'flex' }}>
-          <Text size="footnote" color={MUTED} wrap="wrap">{full}</Text>
-        </Box>
-      ) : null}
     </Box>
   )
 }
@@ -84,27 +78,6 @@ function othersFull(c: Canvas): RenderElement {
     const clock = shortClock(rw.resetsAt, now, lang)
     const withDur = `${clock} (${duration(rw.resetsAt - now, lang)})`
     return withDur.length <= OTHER_RESET_W ? withDur : clock
-  }
-
-  const otherHintText = (o: Other): string | undefined => {
-    const parts: string[] = []
-    const models = poolModels(o.id)
-    if (models) parts.push(t.otherModels(models))
-    const wins = Array.isArray(o.windows) ? o.windows : []
-    for (const w of wins) {
-      const wLabel = windowLabelOf(w, lang)
-      const hasFutureReset = typeof w.resetsAt === 'number' && Number.isFinite(w.resetsAt) && w.resetsAt > now
-      if (w.left === 0) {
-        parts.push(
-          hasFutureReset
-            ? t.otherHintExhaustedReset(wLabel, shortClock(w.resetsAt!, now, lang), spaceDuration(w.resetsAt! - now, lang))
-            : t.otherHintExhausted(wLabel),
-        )
-      } else if (hasFutureReset && (!isOtherTable4 || wins.length > 1)) {
-        parts.push(t.otherHintReset(wLabel, shortClock(w.resetsAt!, now, lang), spaceDuration(w.resetsAt! - now, lang)))
-      }
-    }
-    return parts.length > 0 ? parts.join(' · ') : undefined
   }
 
   const renderTableCell = (w: OtherWindow | undefined, isMuted: boolean) => {
@@ -228,7 +201,6 @@ function othersFull(c: Canvas): RenderElement {
             const isMuted = Boolean(o.isStale || other?.isStale)
             const { shortWin, longWin } = poolSlots(o)
             const resetCell = resetCellText(o)
-            const hint = otherHintText(o)
             return (
               <Box key={`other-${o.id}`} flexDirection="column">
                 <Box flexDirection="row" alignItems="center" columnGap={OTHER_GAP}>
@@ -243,11 +215,6 @@ function othersFull(c: Canvas): RenderElement {
                     </Box>
                   ) : null}
                 </Box>
-                {hint ? (
-                  <Box display="none" hover={{ display: 'flex' }}>
-                    <Text size="footnote" color={MUTED} wrap="wrap">{hint}</Text>
-                  </Box>
-                ) : null}
               </Box>
             )
           })}
@@ -258,7 +225,6 @@ function othersFull(c: Canvas): RenderElement {
             const isMuted = Boolean(o.isStale || other?.isStale)
             const { shortWin, longWin } = poolSlots(o)
             const resetCell = resetCellText(o)
-            const hint = otherHintText(o)
             return (
               <Box key={`other-${o.id}`} flexDirection="column" marginTop={i > 0 ? gap : 0}>
                 <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap={1}>
@@ -283,11 +249,6 @@ function othersFull(c: Canvas): RenderElement {
                     {renderCardTextSlot(longWin, t.windowTinyLabel('seven_day'), isMuted)}
                   </Box>
                 )}
-                {hint ? (
-                  <Box display="none" hover={{ display: 'flex' }}>
-                    <Text size="footnote" color={MUTED} wrap="wrap">{hint}</Text>
-                  </Box>
-                ) : null}
               </Box>
             )
           })}

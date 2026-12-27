@@ -1,6 +1,6 @@
 // One band when the same mod is installed from two marketplaces (kota-bandi@yerel-modlar
-// and kota-bandi@claude-usage-band): both copies share a name, so both would draw, both
-// run auto compact and both ask the usage service. One copy is the owner; the other draws
+// and kota-bandi@claude-usage-band): both copies share a name, so both would draw
+// and both ask the usage service. One copy is the owner; the other draws
 // nothing and does nothing, and takes over by itself when the owner is gone.
 //
 // Who wins, deterministically: the enabled `kota-bandi@*` entries of the settings'

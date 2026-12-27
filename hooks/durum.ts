@@ -3,11 +3,10 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import type { AutoCompact, Compactions, Hold, Opening, OtherPlatform, Original, Snapshot, UiLang, View } from '../types'
+import type { Compactions, Opening, OtherPlatform, Original, Snapshot, UiLang, View } from '../types'
 import type { Lang, LangSetting } from './dil'
 import type { BandView } from './plan'
 
-export type AutoAsk = { at: number; percent: number }
 export type Others = { others: OtherPlatform[]; isStale: boolean }
 
 const snapshot = atom({ plugin: 'kota-bandi', key: 'snapshot' } as const, null as Snapshot | null)
@@ -17,11 +16,6 @@ const view = atom({ plugin: 'kota-bandi', key: 'view' } as const, { mode: 'detay
 const uiLang = atom({ plugin: 'kota-bandi', key: 'lang' } as const, 'tr' as UiLang)
 const compacting = atom({ plugin: 'kota-bandi', key: 'isCompacting' } as const, false)
 const compactions = atom({ plugin: 'kota-bandi', key: 'compactions' } as const, { agents: 0 } as Compactions)
-const autoCompact = atom({ plugin: 'kota-bandi', key: 'autoCompact' } as const, { isOn: false, at: null } as AutoCompact)
-const autoAsk = atom({ plugin: 'kota-bandi', key: 'autoAsk' } as const, null as AutoAsk | null)
-// what holds auto compact back, and in which chat: kept in state so a reload (an
-// update, /reload-plugins) keeps it, where a module variable would start over
-const hold = atom({ plugin: 'kota-bandi', key: 'hold' } as const, { chat: '', waits: false, stuck: false } as Hold)
 const original = atom({ plugin: 'kota-bandi', key: 'original' } as const, { state: 'none', id: '' } as Original)
 const others = atom({ plugin: 'kota-bandi', key: 'others' } as const, null as Others | null)
 // whether this chat's first turn here has started: kept in state, so a reload (an
@@ -30,7 +24,7 @@ const opening = atom({ plugin: 'kota-bandi', key: 'opening' } as const, { chat: 
 
 // The state belongs to the conversation, not to the process: a /clear, a /resume or a chat reopened starts it over
 // while this module goes on, unannounced. What a person set is held here too, so it can be put back (`reseat`).
-type Kept = { isOn?: boolean; view?: View; lang?: UiLang; auto?: AutoCompact; original?: Original }
+type Kept = { isOn?: boolean; view?: View; lang?: UiLang; original?: Original }
 let kept: Kept = {}
 const SEATED = 'dolu'
 
@@ -45,7 +39,7 @@ export async function isShownNow($: EngineInterface): Promise<boolean> {
 /** A set-up: after a reload the state still holds what a person set, and this module knows nothing yet. */
 export async function takeSeat($: EngineInterface): Promise<void> {
   if (await isUnseated($)) return reseat($)
-  kept = { isOn: await readIsOn($), view: await readView($), lang: await readUiLang($), auto: await readAutoCompact($), original: await readOriginal($) }
+  kept = { isOn: await readIsOn($), view: await readView($), lang: await readUiLang($), original: await readOriginal($) }
 }
 /** Puts back what a person set into a state the engine started over. The figures are the reading's to write. */
 export async function reseat($: EngineInterface): Promise<void> {
@@ -54,7 +48,6 @@ export async function reseat($: EngineInterface): Promise<void> {
   if (was.isOn !== undefined) await updateIsOn($, () => was.isOn!)
   if (was.view) await updateView($, () => was.view!)
   if (was.lang) await updateUiLang($, () => was.lang!)
-  if (was.auto) await updateAutoCompact($, () => was.auto!)
   if (was.original) await updateOriginal($, () => was.original!)
 }
 
@@ -95,24 +88,6 @@ export async function readCompactions($: EngineInterface): Promise<Compactions> 
 export async function updateCompactions($: EngineInterface, next: (was: Compactions) => Compactions): Promise<void> {
   await update($, compactions, next)
 }
-export async function readAutoCompact($: EngineInterface): Promise<AutoCompact> {
-  return read($, autoCompact)
-}
-export async function updateAutoCompact($: EngineInterface, next: (was: AutoCompact) => AutoCompact): Promise<void> {
-  await update($, autoCompact, was => (kept.auto = next(was)))
-}
-export async function readAutoAsk($: EngineInterface): Promise<AutoAsk | null> {
-  return read($, autoAsk)
-}
-export async function updateAutoAsk($: EngineInterface, next: (was: AutoAsk | null) => AutoAsk | null): Promise<void> {
-  await update($, autoAsk, next)
-}
-export async function readHold($: EngineInterface): Promise<Hold> {
-  return read($, hold)
-}
-export async function updateHold($: EngineInterface, next: (was: Hold) => Hold): Promise<void> {
-  await update($, hold, next)
-}
 export async function readOriginal($: EngineInterface): Promise<Original> {
   return read($, original)
 }
@@ -144,8 +119,6 @@ export const proc = {
   langSetting: 'tr' as LangSetting,
   /** what the band shows of the plan (userConfig `gorunum`): the weekly window by default */
   bandView: 'hafta' as BandView,
-  /** userConfig `otoEsik`: the auto compact % where no person chose one; none by default */
-  autoDefault: undefined as number | undefined,
   /** the copy that owns the band (sahip.ts); a second copy of the mod does nothing */
   isOwner: true,
   /** a main turn runs (from its events), and what the last draw said of it (a reload in the middle of a turn) */
@@ -155,9 +128,9 @@ export const proc = {
   lastActiveAt: 0,
   /** the last draw had no figures to show (it said it was reading) */
   isDrawnBlank: false,
-  /** the conversation was last swapped for a saved one (/resume), not for a new one (/clear) */
-  isResumed: false,
-  /** the chat whose settings are loaded */
+  /** the desktop draws beside the message box (yan.tsx): the box view stands there, and not in the band's row */
+  hasBeside: false,
+  /** the chat last read */
   chat: undefined as string | undefined,
 }
 
@@ -183,7 +156,11 @@ export async function chatId($: EngineInterface): Promise<string> {
     return ownId
   }
 }
-/** The chat as loaded, or as the session names it now. */
+/** Looks which chat this is, at each reading (a /clear or a /resume names another). */
+export async function loadChat($: EngineInterface): Promise<void> {
+  proc.chat = await chatId($)
+}
+/** The chat as last read, or as the session names it now. */
 export async function thisChat($: EngineInterface): Promise<string> {
   return proc.chat ?? (await chatId($))
 }

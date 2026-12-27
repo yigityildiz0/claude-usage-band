@@ -1,7 +1,7 @@
 // The folder two mods meet in: the band leaves its limits forecast there for piksel-ofis, and keeps the folder small.
 //
 // Up to 0.10 the two also shared one auto compact setting per chat here (`<chat>.json`) and beats (`<mod>.alive`).
-// The office no longer compacts anything, so the band is the only owner: it neither reads nor writes those files.
+// Neither mod keeps that setting any more: the band neither reads nor writes those files.
 // What is left of them is swept by age like the rest.
 import type { EngineInterface } from 'claude-code'
 

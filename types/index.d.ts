@@ -42,37 +42,22 @@ export type Snapshot = {
   isAgeUnknown?: boolean
   /** the engine's own auto-compact threshold as a % of `window`, when it says one */
   engineAt?: number
+  /** Claude's auto compact is off, as the breakdown said */
+  isAutoOff?: boolean
   /** the model's own window, where Claude compacts in a smaller one (`window` is then that smaller one) */
   modelWindow?: number
   /** the context could not be read yet: said so, never drawn as an empty one */
   isContextMissing?: boolean
 }
 
-/**
- * auto compact in this chat: on or off, and the context % that sets it off. `isOwn`: a person chose the %;
- * without it the band follows Claude's own threshold, and the % stands only where Claude names none
- */
-export type AutoCompact = { isOn: boolean; at: number | null; isOwn?: boolean }
-
-/** who started a compaction: Claude at its threshold, the band, a person's /compact, or another mod */
-export type CompactedBy = 'claude' | 'bant' | 'elle' | 'mod'
+/** who started a compaction: Claude at its threshold, a person (the button, /compact), or another mod */
+export type CompactedBy = 'claude' | 'elle' | 'mod'
 /** the compactions heard since the chat opened: this conversation's last one, and how many subagents had their own */
 export type Compactions = { last?: { at: number; by: CompactedBy; before?: number; after?: number }; agents: number }
 
-/** what holds auto compact back in a chat: an ask (or "after my next compact"), or a compaction that left it past the % */
-export type Hold = {
-  chat: string
-  waits: boolean
-  stuck: boolean
-  /** when the ask (or the wait) began: an unanswered ask lapses after a minute */
-  waitsSince?: number
-  /** when it got stuck: a turn ending 5 minutes later tries again */
-  stuckSince?: number
-}
-
-/** how the band shows: detailed breakdown, compact bars, or a single-line status strip */
-export type Mode = 'detayli' | 'kisa' | 'serit'
-/** the mode, and the last open one the strip returns to */
+/** how the band shows: the details, one row of gauges, a thin strip, or a small box in the corner */
+export type Mode = 'detayli' | 'kisa' | 'serit' | 'kutu'
+/** the mode, and the last open one the strip and the box return to */
 export type View = { mode: Mode; last: 'detayli' | 'kisa' }
 
 /** UI language resolved from userConfig / runtime override */
@@ -118,10 +103,6 @@ declare module 'claude-code' {
       lang: UiLang
       isCompacting: boolean
       compactions: Compactions
-      autoCompact: AutoCompact
-      /** the choice the band is asking for: the context was already past a new % */
-      autoAsk: { at: number; percent: number } | null
-      hold: Hold
       original: Original
       /** the other platforms Cetvel reads, while it runs */
       others: { others: OtherPlatform[]; isStale: boolean } | null

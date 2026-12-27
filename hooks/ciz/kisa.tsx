@@ -1,184 +1,145 @@
-import type { RenderElement } from 'claude-code'
+import type { EngineInterface, RenderElement } from 'claude-code'
 
-// The short view (`kisa`): a bar per limit (with the time to its reset) and one for the context, on one row, two, or
-// a stack, whichever the width holds. Whether the pace lasts and what is left is said by the headline above it.
-import { fmtPct, fmtUsed } from '../dil'
-import { WINDOWS, duration, markerOf, usedOf, type Forecast } from '../tahmin'
-import { isBinding } from './ayrintili'
-import { contextBar as drawContext, pctText, usedBar } from './ortak'
-import { MUTED, SVG_BAR_H, barSvg, type Segment } from './parcalar'
+// The short view (`kisa`), the band as it is most of the time: equal gauges on one row, the controls after them. Each
+// gauge is a sign, a name, a bar, how full, and one small number. The bars are all of one length and the room between
+// things is of one scale (ortak.tsx `space`); what a row has over goes evenly between its groups, never into a gauge.
+// Narrow, the gauges stand one under another in shared columns, with the controls two over two beside them.
+import { setMode } from '../ayarlar'
+import { markerOf } from '../tahmin'
+import { controls, controlsSize, type Shape } from './denetim'
+import { alertsOf, gaugesOf, type Alert, type Gauge } from './gosterge'
+import { colsOf, contextBar, icon, iconCells, pctText, space, usedBar } from './ortak'
+import { MUTED, TEXT_STATUS } from './parcalar'
 import type { Canvas } from './tuval'
 
-export function short(c: Canvas): RenderElement {
-  const { Box, Text, Svg, t, lang, now, innerWidth, limits, list, bind, context } = c
-  const compactItems = [
-    ...limits.map(f => {
-      const usedPct = f.status === 'idle' ? 0 : usedOf(f)
-      return {
-        label: t.windowLabel(f.kind),
-        short: t.windowShortLabel(f.kind),
-        tiny: t.windowTinyLabel(f.kind),
-        until: f.status === 'idle' || !Number.isFinite(f.resetsAt) ? duration(WINDOWS[f.kind]?.ms ?? 0, lang) : duration(f.resetsAt - now, lang),
-        pctFull: fmtUsed(usedPct, lang),
-        pctShort: fmtPct(usedPct, lang),
-        usedPct,
-        level: f.level,
-        marker: markerOf(f),
-        segments: undefined as Segment[] | undefined,
-        f: f as Forecast | undefined,
-      }
-    }),
-    {
-      label: t.contextTitle,
-      short: t.contextTitle,
-      tiny: t.contextTitle,
-      until: context.tag,
-      pctFull: context.used,
-      pctShort: context.usedShort,
-      usedPct: 0,
-      level: context.level,
-      marker: undefined as number | undefined,
-      segments: context.segments,
-      f: undefined as Forecast | undefined,
-    },
-  ]
-  type Item = (typeof compactItems)[number]
-  const contextItem = compactItems[compactItems.length - 1]!
-  const nameOf = (item: Item, withUntil = true, useTiny = false) => {
-    const displayName = useTiny ? item.tiny : item.short
+const MIN_BAR = 8
+// an alert stands in the gauges' own row only where it leaves them this much
+const MIN_BAR_BESIDE_ALERT = 14
+
+// a gauge's parts beside the bar, in cells; where room is short the small number goes first, then the name (all but the
+// shortest one, where two windows would else look the same)
+type Naming = 'name' | 'tiny'
+type Parts = { naming: Naming; name: number; note: number; pct: number; fixed: number }
+const nameOf = (g: Gauge, naming: Naming): string => (naming === 'name' ? g.name : (g.tiny ?? ''))
+/** Of one gauge, or of several in shared columns: each part as wide as the widest. */
+function partsOf(c: Canvas, gauges: Gauge[], naming: Naming, hasNote: boolean): Parts {
+  const sign = iconCells(c)
+  const xs = space(c, 'xs')
+  const m = space(c, 'm')
+  // (a name is bold on the app: a little wider than its letters are counted)
+  const longest = Math.max(...gauges.map(g => colsOf(c, nameOf(g, naming))))
+  const name = longest > 0 ? longest + (c.Svg ? 1 : 0) : 0
+  const pct = Math.max(...gauges.map(g => colsOf(c, g.pct)))
+  const note = hasNote ? Math.max(...gauges.map(g => (g.note ? (g.note.icon ? sign + (c.Svg ? 0.25 : 1) : 0) + colsOf(c, g.note.text) : 0))) : 0
+  // (the terminal keeps a cell at a card's left)
+  return { naming, name, note, pct, fixed: (c.button === 'cells' ? 1 : 0) + sign + (name ? xs + name : 0) + m + space(c, 's') + pct + (note ? m + note : 0) }
+}
+
+/** `isColumn`: the parts take their columns' widths; else each is as wide as it is, and the row has no holes. */
+function gauge($: EngineInterface, c: Canvas, g: Gauge, p: Parts, bar: number, isColumn: boolean): RenderElement {
+  const { Box, Text, Button, t } = c
+  const open = () => void setMode($, 'detayli')
+  const as = (cells: number) => (isColumn || !c.Svg ? { width: cells } : {})
+  const body = (
+    <Box {...as(p.fixed + bar - (c.button === 'cells' ? 1 : 0))} height={1} flexDirection="row" alignItems="center" flexShrink={0}>
+      {icon(c, g.icon)}
+      {p.name ? (
+        <Box {...as(p.name)} marginLeft={space(c, 'xs')} flexShrink={0}>
+          <Text weight="semibold" size="footnote" wrap="truncate-end">{nameOf(g, p.naming)}</Text>
+        </Box>
+      ) : null}
+      <Box marginLeft={space(c, 'm')} flexShrink={0}>
+        {g.f ? usedBar(c, g.said, g.percent, g.level, bar, markerOf(g.f)) : contextBar(c, bar)}
+      </Box>
+      <Box marginLeft={space(c, 's')} flexShrink={0}>{pctText(c, g.pct, g.level, 'footnote', isColumn || !c.Svg ? p.pct : undefined)}</Box>
+      {p.note && g.note ? (
+        <Box marginLeft={space(c, 'm')} {...as(p.note)} flexDirection="row" alignItems="center" columnGap={c.Svg ? 0.25 : 1} flexShrink={0}>
+          {g.note.icon ? icon(c, g.note.icon, 12) : null}
+          <Text size="footnote" tabular color={g.note.level > 0 ? TEXT_STATUS[g.note.level] : MUTED} wrap="truncate-end">{g.note.text}</Text>
+        </Box>
+      ) : null}
+    </Box>
+  )
+  // the phone's and the editor's buttons hold no drawing: there the details open from their own button
+  if (c.button === 'text') return body
+  return (
+    <Box key={`gauge-${g.key}`} flexShrink={0}>
+      <Button key={`open-${g.key}`} plain label={t.openDetails([g.said, g.note?.text].filter(Boolean).join(', '))} onPress={open}>{body}</Button>
+    </Box>
+  )
+}
+
+/** The alerts in a row, each with its sign and colour. */
+export const alertCols = (c: Canvas, alerts: Alert[]): number => alerts.reduce((sum, a) => sum + 2 + colsOf(c, a.text), 0) + 2 * Math.max(0, alerts.length - 1)
+export function alertRow(c: Canvas, alerts: Alert[]): RenderElement {
+  const { Box, Text } = c
+  return (
+    <Box key="alerts" flexDirection="row" alignItems="center" columnGap={2} flexWrap="wrap" flexShrink={1} minWidth={0}>
+      {alerts.map(a => (
+        <Box flexDirection="row" alignItems="center" columnGap={1} flexShrink={1} minWidth={0}>
+          <Text size="footnote" color={a.level > 0 ? TEXT_STATUS[a.level] : MUTED}>{a.level > 0 ? '▲' : '●'}</Text>
+          <Text size="footnote" weight="medium" tabular color={a.level > 0 ? TEXT_STATUS[a.level] : MUTED} wrap="wrap">{a.text}</Text>
+        </Box>
+      ))}
+    </Box>
+  )
+}
+
+export function short($: EngineInterface, c: Canvas): RenderElement {
+  const { Box, gap } = c
+  const gauges = gaugesOf(c)
+  const n = gauges.length
+  const alerts = alertsOf(c)
+  const width = c.innerWidth - c.HOST_HIDE
+  const apart = space(c, 'xl')
+
+  const each = gauges.map(g => partsOf(c, [g], 'name', true))
+  const rowRoom = width - controlsSize(c, 'row', false) - apart * n - each.reduce((sum, p) => sum + p.fixed, 0)
+  const besideAlert = Math.floor((rowRoom - alertCols(c, alerts) - apart) / n)
+  const isAlertBeside = alerts.length > 0 && besideAlert >= MIN_BAR_BESIDE_ALERT
+  const oneBar = isAlertBeside ? besideAlert : Math.floor(rowRoom / n)
+
+  const above = alerts.length > 0 && !isAlertBeside ? <Box marginBottom={c.Svg ? 0.25 : 0}>{alertRow(c, alerts)}</Box> : null
+
+  if (oneBar >= MIN_BAR) {
     return (
-      <Box flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
-        <Text weight="semibold" size="footnote" underline={item.f ? isBinding(item.f, bind, list) : false}>{displayName}</Text>
-        {withUntil && item.until ? <Text size="caption" color={MUTED} tabular>{item.until}</Text> : null}
+      <Box key="short" flexDirection="column">
+        {above}
+        <Box key="shortRow" flexDirection="row" alignItems="center" justifyContent="space-between" width={width}>
+          {isAlertBeside ? alertRow(c, alerts) : null}
+          {gauges.map((g, i) => gauge($, c, g, each[i]!, oneBar, false))}
+          {controls($, c, 'row', false)}
+        </Box>
       </Box>
     )
   }
-  const nameLength = (item: Item, withUntil = true, useTiny = false) => {
-    const displayName = useTiny ? item.tiny : item.short
-    return displayName.length + (withUntil && item.until ? item.until.length + 1 : 0)
-  }
 
-  // Compact layout thresholds derived dynamically from localized slot widths:
-  // Every percentage in 1-row, 2-row, and wide/medium stack shows explicit "kalan"/"dolu" ("left"/"used").
-  // Only ultra-narrow (< ~28 cols) drops the suffix and prints a 1-line muted legend instead.
-  const TIME_5H_CELLS = lang === 'tr' ? 8 : 6
-  const TIME_WK_CELLS = lang === 'tr' ? 7 : 6
-  const CTX_TIME_CELLS = contextItem.until ? Math.max(4, contextItem.until.length) : 0
-  const PCT_LIMIT_CELLS = Math.max(lang === 'tr' ? 10 : 9, t.otherExhausted.length)
-  const PCT_CTX_CELLS = 9
-  const PCT_SHORT_CELLS = 4
-  const SHORT_GAP = 2
-  const MIN_ONE_ROW_BAR = 6
-  const MIN_TWO_ROW_BAR = 6
-  const limitItems = compactItems.filter(item => item.f)
-  const timeCellsFor = (item: Item) =>
-    item === contextItem ? CTX_TIME_CELLS : item.f && item.f.kind !== 'five_hour' ? TIME_WK_CELLS : TIME_5H_CELLS
-  const pctCellsFor = (item: Item, full: boolean) =>
-    !full ? PCT_SHORT_CELLS : item === contextItem ? PCT_CTX_CELLS : PCT_LIMIT_CELLS
-  const nameSlotWidth = (item: Item, withUntil = true, useTiny = false) => {
-    const baseName = (useTiny ? item.tiny : item.short).length
-    if (!withUntil) return baseName
-    const uLen = timeCellsFor(item)
-    return uLen > 0 ? baseName + 1 + uLen : baseName
-  }
-  const fixedSlotOf = (item: Item, useTiny = false, fullPct = true) => nameSlotWidth(item, true, useTiny) + 1 + 1 + pctCellsFor(item, fullPct)
-
-  const oneRowFixedFull = compactItems.reduce((sum, item) => sum + fixedSlotOf(item, false, true), 0) + SHORT_GAP * (compactItems.length - 1)
-  const oneBarFull = Math.floor((innerWidth - oneRowFixedFull) / compactItems.length)
-  const oneRowFixedTiny = compactItems.reduce((sum, item) => sum + fixedSlotOf(item, true, true), 0) + SHORT_GAP * (compactItems.length - 1)
-  const oneBarTiny = Math.floor((innerWidth - oneRowFixedTiny) / compactItems.length)
-
-  const isOneRowFull = oneBarFull >= MIN_ONE_ROW_BAR
-  const isOneRowTiny = !isOneRowFull && oneBarTiny >= MIN_ONE_ROW_BAR
-  const isOneRow = isOneRowFull || isOneRowTiny
-  const oneRowUseTiny = isOneRowTiny
-  const oneRowFixed = oneRowUseTiny ? oneRowFixedTiny : oneRowFixedFull
-  const oneBar = oneRowUseTiny ? oneBarTiny : oneBarFull
-  const contextBar = Math.max(MIN_ONE_ROW_BAR, innerWidth - oneRowFixed - oneBar * limitItems.length)
-
-  const twoRowFixed = limitItems.reduce((sum, item) => sum + fixedSlotOf(item, false, true), 0) + SHORT_GAP * Math.max(0, limitItems.length - 1)
-  const twoRowBar = limitItems.length > 0 ? Math.floor((innerWidth - twoRowFixed) / limitItems.length) : 0
-  const twoRowFixedTiny = limitItems.reduce((sum, item) => sum + fixedSlotOf(item, true, true), 0) + SHORT_GAP * Math.max(0, limitItems.length - 1)
-  const twoRowBarTiny = limitItems.length > 0 ? Math.floor((innerWidth - twoRowFixedTiny) / limitItems.length) : 0
-  const isTwoRowFull = !isOneRow && limitItems.length > 0 && twoRowBar >= MIN_TWO_ROW_BAR
-  const isTwoRowTiny = !isOneRow && !isTwoRowFull && limitItems.length > 0 && twoRowBarTiny >= MIN_TWO_ROW_BAR
-  const isTwoRowShort = isTwoRowFull || isTwoRowTiny
-  const twoRowUseTiny = isTwoRowTiny
-  const activeTwoRowFixed = twoRowUseTiny ? twoRowFixedTiny : twoRowFixed
-  const activeTwoRowBar = twoRowUseTiny ? twoRowBarTiny : twoRowBar
-  const twoRowExtra = isTwoRowShort ? Math.max(0, innerWidth - activeTwoRowFixed - activeTwoRowBar * limitItems.length) : 0
-
-  const renderShortBar = (item: Item, barWidth: number, isFlexibleContext = false) => {
-    if (item === contextItem) {
-      if (isFlexibleContext && Svg) {
-        return (
-          <Box flexGrow={1} flexShrink={1} minWidth={0} height={1} alignItems="center">
-            <Svg alt={context.alt} source={barSvg(item.segments ?? [], Math.max(48, barWidth * 8), context.marker)} height={SVG_BAR_H} />
-          </Box>
-        )
-      }
-      return drawContext(c, barWidth)
-    }
-    return usedBar(c, t.barAltLimit(item.label, item.usedPct), item.usedPct, item.level, barWidth, item.marker)
-  }
-
-  const renderShortSlot = (item: Item, barWidth: number, isFlexibleContext = false, useTiny = false) => (
-    <Box
-      flexDirection="row"
-      alignItems="center"
-      {...(isFlexibleContext
-        ? { flexGrow: 1, flexShrink: 1, minWidth: 0 }
-        : { width: fixedSlotOf(item, useTiny, true) + barWidth, flexShrink: 0 })}
-    >
-      <Box width={nameSlotWidth(item, true, useTiny)} marginRight={1} flexShrink={0}>
-        {nameOf(item, true, useTiny)}
-      </Box>
-      {renderShortBar(item, barWidth, isFlexibleContext)}
-      <Box marginLeft={1} flexShrink={0}>
-        {pctText(c, item.pctFull, item.level, 'footnote', pctCellsFor(item, true))}
-      </Box>
+  const shape: Shape = n > 1 ? 'grid' : 'row'
+  const beside = width - controlsSize(c, shape, false) - space(c, 'l')
+  const parts = [partsOf(c, gauges, 'name', true), partsOf(c, gauges, 'name', false), partsOf(c, gauges, 'tiny', false)]
+  const barOf = (p: Parts, room: number) => Math.floor(room - p.fixed)
+  const fit = parts.find(p => barOf(p, beside) >= MIN_BAR)
+  const p = fit ?? parts[2]!
+  const bar = Math.max(4, barOf(p, fit ? beside : width))
+  const stack = (
+    <Box flexDirection="column" flexShrink={0} rowGap={c.Svg ? 0.25 : 0}>
+      {gauges.map(g => gauge($, c, g, p, bar, true))}
     </Box>
   )
-
-  return isOneRow ? (
-    <Box key="shortOneRow" flexDirection="row" columnGap={SHORT_GAP}>
-      {compactItems.map(item => renderShortSlot(item, item === contextItem ? contextBar : oneBar, item === contextItem, oneRowUseTiny))}
-    </Box>
-  ) : isTwoRowShort ? (
-    <Box key="shortTwoRow" flexDirection="column" rowGap={Svg ? 0.5 : 0}>
-      <Box flexDirection="row" columnGap={SHORT_GAP}>
-        {limitItems.map((item, idx) => renderShortSlot(item, activeTwoRowBar + (idx === limitItems.length - 1 ? twoRowExtra : 0), false, twoRowUseTiny))}
-      </Box>
-      {renderShortSlot(contextItem, Math.max(MIN_TWO_ROW_BAR, innerWidth - fixedSlotOf(contextItem, false, true)), true, false)}
-    </Box>
-  ) : (
-    // narrow: each item on a row of its own, names in one fixed column and %s aligned right
-    (() => {
-      const maxNameWithTime = Math.max(8, ...compactItems.map(item => Math.max(nameLength(item, true) + 1, nameSlotWidth(item, true) + 1)))
-      const maxNameNoTime = Math.max(7, ...compactItems.map(item => nameLength(item, false) + 1))
-      const withUntil = innerWidth >= maxNameWithTime + 1 + PCT_LIMIT_CELLS + 6
-      const withFullPct = withUntil || innerWidth >= maxNameNoTime + 1 + PCT_LIMIT_CELLS + 6
-      const pctW = withFullPct ? PCT_LIMIT_CELLS : PCT_SHORT_CELLS
-      const nameCells = withUntil ? maxNameWithTime : maxNameNoTime
-      const barCells = Math.max(6, innerWidth - nameCells - 1 - pctW)
-      return (
-        <Box key="shortStack" flexDirection="column" rowGap={Svg ? 0.5 : 0}>
-          {!withFullPct ? (
-            <Text size="caption" color={MUTED} wrap="truncate-end">{t.shortLegend}</Text>
-          ) : null}
-          {compactItems.map(item => (
-            <Box flexDirection="row" alignItems="center">
-              <Box width={nameCells} flexShrink={0}>
-                {nameOf(item, withUntil, false)}
-              </Box>
-              {renderShortBar(item, barCells, false)}
-              <Box marginLeft={1} flexShrink={0}>
-                {pctText(c, withFullPct ? item.pctFull : item.pctShort, item.level, 'footnote', pctW)}
-              </Box>
-            </Box>
-          ))}
+  return (
+    <Box key="short" flexDirection="column">
+      {above}
+      {fit ? (
+        <Box key="shortStack" flexDirection="row" alignItems="center" justifyContent="space-between" width={width}>
+          {stack}
+          {controls($, c, shape, false)}
         </Box>
-      )
-    })()
+      ) : (
+        <Box key="shortStack" flexDirection="column" rowGap={gap}>
+          {stack}
+          {controls($, c, 'row', false)}
+        </Box>
+      )}
+    </Box>
   )
 }

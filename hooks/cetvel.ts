@@ -72,10 +72,6 @@ const PLATFORM_NAMES: Record<string, string> = { codex: 'Codex', evren: 'EVREN',
 // platforms whose id with a suffix still is the platform: "codex_plus" is Codex
 const WHOLE_PLATFORMS = new Set(['codex', 'evren', 'deepseek', 'opencode'])
 const ORDER = ['Codex', 'Antigravity · Gemini', 'Antigravity · Claude/GPT', 'Antigravity · Argon', 'EVREN']
-const POOL_MODELS: Record<string, string> = {
-  agy_gemini: 'Hydrogen, 3.8 Flash',
-  agy_claude_gpt: 'Opus, Sonnet, GPT-OSS',
-}
 
 // a table's own entry, never one it inherits ("constructor", "toString")
 const ownOf = (table: Record<string, string>, key: string): string | undefined =>
@@ -113,8 +109,6 @@ const windowRank = (key: string) => {
   const i = WINDOW_ORDER.indexOf(key)
   return i >= 0 ? i : WINDOW_ORDER.length
 }
-
-export const poolModels = (id?: string): string | undefined => (id ? ownOf(POOL_MODELS, id.toLowerCase()) : undefined)
 
 export const windowLabelOf = (w: OtherWindow, lang: Lang = 'tr'): string => stringsOf(lang).cetvelWindowLabel(w.key) || w.label
 
@@ -400,16 +394,10 @@ const otherWindowText = (o: Other, lang: Lang): string => {
 /** One platform's words on the line, its tightest window named: "Codex %16 hafta" / "Codex 16% wk" (used). */
 export const otherText = (o: Other, lang: Lang = 'tr'): string => `${o.name}${NB}${fmtPct(usedShown(o), lang)}${NB}${otherWindowText(o, lang)}`
 
-/** The whole line, as the hint holds it when the row had to cut it. */
-export const otherFull = (list: readonly Other[], isStale: boolean, lang: Lang = 'tr'): string => {
-  const t = stringsOf(lang)
-  return `${t.otherLead} ${list.map(o => `${o.name} ${fmtPct(usedShown(o), lang)} ${otherWindowText(o, lang)}`).join(' · ')}${isStale ? ` ${t.otherStaleNote}` : ''}`
-}
-
 /**
  * What of the line fits `cols` cells on its one row (`glyph`: a letter's share of a cell).
  * All of it when it does; else the narrowest platforms first (shown in their own order)
- * and "+N" for the rest. The stale note goes to the hint (`hasNote: false`) when even it
+ * and "+N" for the rest. The stale note goes first (`hasNote: false`) when even it
  * does not fit.
  */
 export function fitOthers(

@@ -1,7 +1,7 @@
 // The forecast, kept apart from the drawing: pure functions of a reading, the time and
 // the learned pace, so the band, the toasts and the strip all read one answer.
 import type { Ewma, Limit, PaceOf } from '../types'
-import { NB, localeTag, stringsOf, whole, type Lang } from './dil'
+import { NB, fmtPct, localeTag, stringsOf, whole, type Lang } from './dil'
 import { isScoped } from './plan'
 
 export { NB }
@@ -218,20 +218,6 @@ export function duration(ms: number, lang: Lang = 'tr'): string {
   return `${min}${t.unitMin}`
 }
 
-export function spaceDuration(ms: number, lang: Lang = 'tr'): string {
-  if (!Number.isFinite(ms)) return '—'
-  if (lang === 'en') return duration(ms, 'en')
-  const t = stringsOf(lang)
-  if (ms < 30_000) return t.lessThanMinSpaced
-  const m = Math.max(0, Math.round(ms / MINUTE))
-  const d = Math.floor(m / 1440)
-  const hours = Math.floor((m % 1440) / 60)
-  const min = m % 60
-  if (d > 0) return hours > 0 ? `${d} ${t.unitDay} ${hours} ${t.unitHour}` : `${d} ${t.unitDay}`
-  if (hours > 0) return min > 0 ? `${hours} ${t.unitHour} ${min} ${t.unitMin}` : `${hours} ${t.unitHour}`
-  return `${min} ${t.unitMin}`
-}
-
 // 24-hour clock (00:00–23:59, never 24:00 or variable AM/PM widths) and DST-safe calendar day checks
 const time = (t: number, lang: Lang) => new Date(t).toLocaleTimeString(localeTag(lang), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 const weekday = (t: number, lang: Lang) => new Date(t).toLocaleDateString(localeTag(lang), { weekday: 'long' })
@@ -285,87 +271,38 @@ export function runOutShown(f: Forecast, now: number): number {
   return Math.max(now, Math.min(f.resetsAt, Math.round(f.runOutAt / step) * step))
 }
 
-export function headline(list: readonly Forecast[], now: number, lang: Lang = 'tr'): { text: string; level: Level } | null {
+/**
+ * How the plan stands, in one short phrase. `isAlert`: it needs a person's eye (full, runs out before the reset, or
+ * nearly full); the short view says only those, the detailed one says it always. The window is named where the band
+ * shows more than one.
+ */
+export type Headline = { text: string; level: Level; isAlert: boolean }
+export function headline(list: readonly Forecast[], now: number, lang: Lang = 'tr'): Headline | null {
   const lead = binding(list)
   if (!lead) return null
   const t = stringsOf(lang)
-  const label = t.windowLabel(lead.kind)
-  if (lead.status === 'hit') {
-    return { text: t.headlineHit(dayTime(lead.resetsAt, now, lang)), level: 2 }
-  }
+  const kind = list.filter(f => f.status !== 'idle').length > 1 ? lead.kind : undefined
+  if (lead.status === 'hit') return { text: t.headlineHit(kind, shortClock(lead.resetsAt, now, lang)), level: 2, isAlert: true }
   if (lead.status === 'out') {
-    return {
-      text: t.headlineOut(t.windowAdj(lead.kind), shortClock(runOutShown(lead, now), now, lang), dayTime(lead.resetsAt, now, lang), lead.isRough),
-      // a firm run-out is a warning in colour too, a rough one only as strong as what is used
-      level: worse(lead.level, lead.isRough ? 0 : 1),
-    }
+    // a firm run-out is a warning in colour too, a rough one only as strong as what is used
+    const level = worse(lead.level, lead.isRough ? 0 : 1)
+    return { text: t.headlineOut(kind, shortClock(runOutShown(lead, now), now, lang), lead.isRough), level, isAlert: level > 0 }
   }
-  if (lead.level === 2) {
-    return { text: t.headlineNear(label, usedOf(lead), dayTime(lead.resetsAt, now, lang)), level: 2 }
-  }
-  if (lead.level === 1) {
-    return { text: t.headlineWatch(label, usedOf(lead), dayTime(lead.resetsAt, now, lang)), level: 1 }
-  }
-  return { text: t.headlineOk(dayTime(lead.resetsAt, now, lang)), level: 0 }
+  if (lead.level === 2) return { text: t.headlineNear(kind), level: 2, isAlert: true }
+  return { text: lead.level === 1 ? t.headlineWatch : t.headlineOk, level: lead.level, isAlert: false }
 }
 
-/** Concise single-line headline for compact/detailed headers. */
-export function shortHeadline(list: readonly Forecast[], now: number, lang: Lang = 'tr'): { text: string; level: Level } | null {
-  const lead = binding(list)
-  if (!lead) return null
-  const t = stringsOf(lang)
-  const label = t.windowLabel(lead.kind)
-  if (lead.status === 'hit') {
-    return { text: t.shortHeadlineHit(shortClock(lead.resetsAt, now, lang)), level: 2 }
-  }
-  if (lead.status === 'out') {
-    return {
-      text: t.shortHeadlineOut(t.windowAdj(lead.kind), shortClock(runOutShown(lead, now), now, lang), lead.isRough),
-      level: worse(lead.level, lead.isRough ? 0 : 1),
-    }
-  }
-  if (lead.level === 2) {
-    return { text: t.shortHeadlineNear(label, usedOf(lead)), level: 2 }
-  }
-  if (lead.level === 1) {
-    return { text: t.shortHeadlineWatch(label, usedOf(lead), shortClock(lead.resetsAt, now, lang)), level: 1 }
-  }
-  return { text: t.shortHeadlineOk, level: 0 }
-}
-
-/** The binding window in one line: what is used, and why that one. */
-export function bindingLine(f: Forecast, now: number, lang: Lang = 'tr'): string {
-  const t = stringsOf(lang)
-  const label = t.windowLabel(f.kind)
-  if (f.status === 'hit') return t.bindingHit(label, dayTime(f.resetsAt, now, lang))
-  if (f.status === 'out') return t.bindingOut(usedOf(f), label, dayTime(f.runOutAt, now, lang), f.isRough)
-  return t.bindingOk(usedOf(f), label)
-}
-
-/** The line under a window's bar: what it comes to at this pace, and when it resets. */
-export function noteOf(f: Forecast, now: number, lang: Lang = 'tr'): string {
-  const t = stringsOf(lang)
-  if (f.status === 'idle') return t.noteIdle
-  const leftDur = duration(f.resetsAt - now, lang)
-  if (f.status === 'hit') return t.noteHit(leftDur)
-  if (f.status === 'out') {
-    return t.noteOut(dayTime(f.runOutAt, now, lang), duration(f.runOutAt - now, lang), f.isRough, leftDur)
-  }
-  return t.noteOk(shownPercent(Math.min(100, f.projected)), f.isRough, leftDur)
-}
-
-/** What a window's row says under its bar: when it resets, then where the pace ends (nothing where it adds nothing). */
-export type DetailNote = { reset: string; pace?: string }
+/** A window's answers, as the detailed view's rows say them: what is left, when it resets, where the pace ends. */
+export type DetailNote = { left?: string; reset: string; pace?: string }
 
 export function detailNoteOf(f: Forecast, now: number, lang: Lang = 'tr'): DetailNote {
   const t = stringsOf(lang)
-  if (f.status === 'idle') return { reset: t.detailNoteIdle }
-  const at = `${whole(shortClock(f.resetsAt, now, lang))} (${whole(spaceDuration(f.resetsAt - now, lang))})`
-  if (f.status === 'hit') return { reset: t.detailNoteHit(at) }
-  const reset = t.detailNoteReset(at)
-  if (f.status === 'out') return { reset, pace: t.detailNoteOut(shortClock(runOutShown(f, now), now, lang), f.isRough) }
-  const endUsed = shownPercent(Math.min(100, f.projected))
-  return endUsed > usedOf(f) ? { reset, pace: t.detailNoteProjected(endUsed, f.isRough) } : { reset }
+  if (f.status === 'idle') return { reset: t.startsNext }
+  const reset = `${whole(shortClock(f.resetsAt, now, lang))} · ${whole(duration(f.resetsAt - now, lang))}`
+  if (f.status === 'hit') return { reset, pace: t.paceHit }
+  const left = fmtPct(leftOf(f), lang)
+  if (f.status === 'out') return { left, reset, pace: t.paceOut(shortClock(runOutShown(f, now), now, lang), f.isRough) }
+  return { left, reset, pace: t.paceOk(shownPercent(Math.min(100, Math.max(f.percent, f.projected))), f.isRough) }
 }
 
 /** The forecast tick's percent, or none when there is nothing ahead to mark. */

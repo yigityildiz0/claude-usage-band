@@ -1,14 +1,13 @@
 // The context: what fills it, against which window, and where Claude itself compacts it.
 //
 // One scale for all of it. Claude compacts in a window that may be smaller than the model's (the `autoCompactWindow`
-// setting, or `auto`), and its own context bar reads against that one. So does the band: the % shown, the % auto
-// compact is set at and Claude's threshold are all shares of the same window, never of two.
+// setting, or `auto`), and its own context bar reads against that one. So does the band: the % shown and Claude's
+// threshold are shares of the same window, never of two.
 import type { EngineInterface, SessionUsage } from 'claude-code'
 
 import type { Category } from '../types'
 import { within } from './cetvel'
 import { client, debug, messageOf } from './durum'
-import { sameBasis } from './esik'
 import { get as keepGet, set as keepSet } from './kalici'
 
 // The window is shown as three groups: Messages, Tools (System + MCP tools) and Other
@@ -57,6 +56,19 @@ export async function loadRatios($: EngineInterface): Promise<void> {
   ratios = ratiosOf(await keepGet($, 'calib'))
 }
 export const hasRatios = (): boolean => ratios.Tools !== undefined || ratios.Other !== undefined
+
+// the exact count's basis (`calibrate`): a free estimate this close to the one at the count keeps it
+const CALIB_DRIFT = 0.02
+
+/** Whether a stored count's estimate still matches this one: Tools and Other each within CALIB_DRIFT. */
+export function sameBasis(was: Partial<Record<'Tools' | 'Other', number>> | undefined, now: Record<'Tools' | 'Other', number>): boolean {
+  if (!was) return false
+  return (['Tools', 'Other'] as const).every(g => {
+    const a = was[g]
+    const b = now[g]
+    return typeof a === 'number' && Number.isFinite(a) && (a === b || Math.abs(a - b) <= CALIB_DRIFT * Math.max(a, b))
+  })
+}
 
 /**
  * Looks whether the ratios still stand for this estimate (`rough`), and counts once for every chat when they do
@@ -124,11 +136,13 @@ export type Context = {
   window: number
   modelWindow?: number
   tokens: number
-  /** past 100 when over the window (Claude did not compact): the triggers read it, the draw stops at 100 */
+  /** past 100 when over the window (Claude did not compact): the draw stops at 100 */
   percent: number
   categories: Category[]
   /** Claude's own threshold in % of `window`; undefined when it compacts nothing by itself */
   engineAt?: number
+  /** the breakdown said Claude's auto compact is off */
+  isAutoOff?: boolean
   /** neither a total, a % nor an estimate: how full it is is not known */
   isMissing?: boolean
 }
@@ -178,5 +192,6 @@ export function contextOf(context: SessionUsage['context'], breakdown: Breakdown
     categories,
     ...(total === undefined && said === undefined && used <= 0 ? { isMissing: true } : {}),
     ...(threshold !== undefined && window > 0 ? { engineAt: (threshold / window) * 100 } : {}),
+    ...(breakdown?.isAutoCompactEnabled === false ? { isAutoOff: true } : {}),
   }
 }

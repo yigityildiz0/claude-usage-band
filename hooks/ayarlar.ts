@@ -1,8 +1,9 @@
-// The band's settings beside auto compact: the language, the view, what an older mod kept, and whether that mod is
+// The band's settings: the language, the view, what an older mod kept, and whether that mod is
 // still here. Every one is kept for all chats with the time it was set, so a newer choice always wins.
 import type { EngineInterface } from 'claude-code'
 
 import type { Mode, Original, View } from '../types'
+import { within } from './cetvel'
 import { parseLangSetting, resolveLang, stringsOf, type Lang, type LangSetting } from './dil'
 import { debug, messageOf, proc, readOriginal, readUiLang, readView, updateOriginal, updateUiLang, updateView } from './durum'
 import { configDir, get as keepGet, set as keepSet } from './kalici'
@@ -62,7 +63,7 @@ export async function loadLang($: EngineInterface): Promise<void> {
 // The band's settings kept by the older usage-quota mod are copied once, where this one has no value yet. Read only:
 // nothing here turns that mod on or off, or touches its files.
 const OLD_STORE = 'usage-quota_claude-code-usage-quota-mod-'
-const MIGRATED_KEYS = /^(autoCompact:|pace$|limits$|planLimits$|calib$)/
+const MIGRATED_KEYS = /^(pace|limits|planLimits|calib)$/
 export async function migrateStore($: EngineInterface): Promise<void> {
   if (await keepGet($, 'migrated')) return
   try {
@@ -88,7 +89,7 @@ export async function migrateStore($: EngineInterface): Promise<void> {
   await keepSet($, 'migrated', true)
 }
 
-// The band's mode (detayli, kisa, serit) is one setting for every chat, kept with
+// The band's mode (detayli, kisa, serit, kutu) is one setting for every chat, kept with
 // the time it was set. Each chat looks every few seconds and takes a setting only when it is
 // newer than any it has seen or made: a press is never undone by an older (or failed)
 // read, which is what reopened the band by itself when the store could not be written.
@@ -98,7 +99,7 @@ let isViewMigrated = false
 let viewQueue: Promise<void> = Promise.resolve()
 
 function parseStoredMode(raw: unknown): Mode | undefined {
-  if (raw === 'detayli' || raw === 'kisa' || raw === 'serit') return raw
+  if (raw === 'detayli' || raw === 'kisa' || raw === 'serit' || raw === 'kutu') return raw
   // legacy v0.5 'gizli' migrates seamlessly to the new single-line 'serit' strip
   if (raw === 'gizli') return 'serit'
   return undefined
@@ -132,17 +133,41 @@ export async function syncView($: EngineInterface): Promise<void> {
   await syncLang($)
 }
 
+/**
+ * Changes the view at once. No press waits for the store's write of the one before: it takes about 90 ms (the engine locks the file all
+ * the chats share, and longer with several at it), while the app shows a button as busy after 100 ms.
+ */
 export function setMode($: EngineInterface, mode: Mode): Promise<void> {
-  viewQueue = viewQueue.then(async () => {
+  viewQueue = viewQueue.catch(() => undefined).then(async () => {
     const was = await readView($)
-    const last: 'detayli' | 'kisa' = mode === 'serit' ? (was.last === 'kisa' ? 'kisa' : 'detayli') : mode
+    const last: 'detayli' | 'kisa' = mode === 'serit' || mode === 'kutu' ? (was.last === 'kisa' ? 'kisa' : 'detayli') : mode
     const t = Math.max(await $.clock.now(), viewSeen + 1)
     // seen first: a look already under way finds it older and leaves it
     viewSeen = t
     await updateView($, () => ({ mode, last }))
-    await keepSet($, 'view', { mode, last, t })
+    viewToKeep = { mode, last, t }
   })
-  return viewQueue
+  // (who awaits this waits for the write too; the next press waits for the view alone)
+  return viewQueue.then(() => keepView($))
+}
+
+// One write at a time, and only the newest choice: presses in a row never line up behind the disk
+const KEEP_MAX_MS = 10_000
+let viewToKeep: ViewRecord | undefined
+let isKeepingView = false
+async function keepView($: EngineInterface): Promise<void> {
+  if (isKeepingView) return
+  isKeepingView = true
+  try {
+    while (viewToKeep) {
+      const record = viewToKeep
+      viewToKeep = undefined
+      // one that never answers is given up, and the next choice is written
+      await within($, keepSet($, 'view', record), KEEP_MAX_MS).catch(error => debug($, `görünüm kaydı: ${messageOf(error)}`))
+    }
+  } finally {
+    isKeepingView = false
+  }
 }
 
 /** A fresh start of the mod in this chat: what the store holds is taken again. */

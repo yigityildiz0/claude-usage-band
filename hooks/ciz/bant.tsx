@@ -1,77 +1,50 @@
 import type { EngineInterface, RenderElement } from 'claude-code'
 
-// The band, put together: the headline and the controls, what needs saying (two bands, a question, old figures), then
-// the detailed view or the short one. The strip draws itself.
-import { headline, leftOf, shortHeadline } from '../tahmin'
+// The band, put together: which view is drawn, and the detailed one's header (how things stand, the controls) with what
+// has to be said in full (two bands, old figures).
+import { headline } from '../tahmin'
 import { detailRows, detailed } from './ayrintili'
 import { controls, controlsSize } from './denetim'
 import { othersBlock, othersMode } from './diger'
 import { short } from './kisa'
-import { askView, colsOf, dotLine, rowsOf } from './ortak'
+import { colsOf, dotLine, rowsOf } from './ortak'
 import { MUTED, TEXT_STATUS } from './parcalar'
-import { strip } from './serit'
+import { box, strip } from './serit'
 import type { Canvas } from './tuval'
 
 export function band($: EngineInterface, c: Canvas): RenderElement {
   if (c.mode.mode === 'serit') return strip($, c)
-  const { Box, Text, t, lang, now, list, bind, warn, stale, innerWidth, HOST_HIDE, gap, maxRows } = c
-  const isUserShort = c.mode.mode === 'kisa'
+  if (c.mode.mode === 'kutu') return box($, c)
+  if (c.mode.mode === 'kisa') return short($, c)
+  const { Box, Text, t, warn, stale, innerWidth, HOST_HIDE, gap, maxRows } = c
 
-  // the detailed view uses the concise headline beside the controls and the whole one above them; the short view
-  // always the concise one, so it stays short
-  const concise = shortHeadline(list, now, lang)
-  const size = controlsSize(c)
-  const conciseCols = concise ? 2 + colsOf(c, concise.text) : 0
-  const isBeside = innerWidth >= conciseCols + 2 + size.all + HOST_HIDE
-  const wanted = isUserShort || isBeside ? concise : headline(list, now, lang)
-
-  const ask = askView($, c)
-  const controlRows = isBeside ? 1 : innerWidth < Math.max(size.auto, size.actions) ? 3 : innerWidth < size.all ? 2 : 1
-  const headRows = isBeside ? 1 : rowsOf(c, wanted?.text ?? ' ', innerWidth - HOST_HIDE) + controlRows
-  const rows = headRows + 1 + (warn ? rowsOf(c, warn, innerWidth) : 0) + (ask?.rows ?? 0) + detailRows(c)
+  const plan = headline(c.list, c.now, c.lang)
+  const head = c.isCompactingNow ? { text: t.btnWord.compacting, level: 0 as const, isAlert: false } : plan
+  const headCols = head ? 2 + colsOf(c, head.text) : 0
+  const width = innerWidth - HOST_HIDE
+  const shape = controlsSize(c, 'words', true) <= width ? 'words' : 'row'
+  const size = controlsSize(c, shape, true)
+  const isBeside = headCols + 2 + size <= width
+  const headRows = isBeside || !head ? 1 : 1 + rowsOf(c, head.text, width - 2)
+  const notes = [warn, stale?.text].filter((x): x is string => x !== undefined)
+  const rows = headRows + 1 + notes.reduce((n, x) => n + rowsOf(c, x, innerWidth - 2), 0) + detailRows(c)
   // too low for the detailed view: the short one, whatever was chosen
-  const isDetailed = !isUserShort && rows <= maxRows
-  const head = isDetailed ? wanted : concise
+  if (rows > maxRows) return short($, c)
 
-  // the short view's bars say what is used and when it resets; what is left goes with the headline: with the window's
-  // name where that fits, on its own where only the number does
-  const room = innerWidth - conciseCols - HOST_HIDE - (isBeside ? 2 + size.all : 0)
-  const isAnswer = !isDetailed && bind !== undefined && (bind.status === 'ok' || bind.status === 'out')
-  const left = isAnswer ? [` · ${t.windowLabel(bind.kind)} ${t.answerLeft(leftOf(bind))}`, ` · ${t.answerLeft(leftOf(bind))}`].find(x => colsOf(c, x) <= room) : undefined
-
-  const headText = head ? (
-    <Box flexDirection="row" alignItems="center" columnGap={1} flexShrink={1} minWidth={0}>
-      <Text color={TEXT_STATUS[head.level]}>●</Text>
-      <Box flexDirection="row" flexShrink={1} minWidth={0}>
-        <Text weight="semibold" size={isDetailed ? 'body' : 'footnote'} wrap={isBeside ? 'truncate-end' : 'wrap'}>{head.text}</Text>
-        {left ? <Text size="footnote" color={MUTED} tabular>{left}</Text> : null}
-      </Box>
-    </Box>
-  ) : stale && !isDetailed ? (
-    dotLine(c, stale.text, 1)
-  ) : (
-    <Text size="footnote"> </Text>
-  )
-  const margin = isDetailed ? 1 : gap
-  const header = isBeside ? (
-    <Box flexDirection="row" justifyContent="space-between" alignItems="center" marginBottom={margin} paddingRight={HOST_HIDE}>
-      <Box flexShrink={1} minWidth={0}>{headText}</Box>
-      {controls($, c, true)}
-    </Box>
-  ) : (
-    <Box flexDirection="column" marginBottom={margin}>
-      <Box paddingRight={HOST_HIDE}>{headText}</Box>
-      <Box marginTop={gap}>{controls($, c, false)}</Box>
-    </Box>
-  )
   return (
-    <Box flexDirection="column">
-      {header}
-      {warn ? <Box marginBottom={gap}>{dotLine(c, warn, 1, false)}</Box> : null}
-      {ask?.row}
-      {!isDetailed && stale && head ? <Box marginBottom={gap}>{dotLine(c, stale.text, 1)}</Box> : null}
-      {isDetailed ? detailed(c) : short(c)}
-      {isDetailed ? othersBlock(c, othersMode(c, maxRows - rows)) : null}
+    <Box key="detailed" flexDirection="column">
+      <Box flexDirection={isBeside ? 'row' : 'column'} justifyContent="space-between" alignItems={isBeside ? 'center' : 'flex-start'} rowGap={gap} width={width} marginBottom={c.Svg ? 0.5 : 1}>
+        {head ? (
+          <Box flexDirection="row" alignItems="center" columnGap={1} flexShrink={1} minWidth={0}>
+            <Text color={TEXT_STATUS[head.level]}>{head.isAlert ? '▲' : '●'}</Text>
+            <Text size="footnote" weight="medium" wrap="wrap" {...(head.isAlert ? { color: TEXT_STATUS[head.level] } : { color: MUTED })}>{head.text}</Text>
+          </Box>
+        ) : isBeside ? <Text> </Text> : null}
+        {controls($, c, shape, true)}
+      </Box>
+      {notes.length > 0 ? <Box flexDirection="column" marginBottom={gap}>{notes.map(x => dotLine(c, x, 1, x !== warn))}</Box> : null}
+      {detailed(c)}
+      {othersBlock(c, othersMode(c, maxRows - rows))}
     </Box>
   )
 }

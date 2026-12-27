@@ -10,8 +10,8 @@
     {
       "name": "kota-bandi",
       "source": "./",
-      "description": "Usage band above the prompt box: what is left of the 5-hour, weekly and per-model limits, when they reset and whether they last, plus context fill, one-click compaction and an earlier auto-compact if you choose one. Interface in English or Turkish.",
-      "version": "0.12.1",
+      "description": "Usage band above the message box, in English or Turkish: how much of your plan is used, when it resets and whether it lasts at this pace. Also how full the chat is, the room left until Claude Code compacts it, and a one-click Compact button. Four views: short, details, a thin strip and a small box. Optional other platforms through Kadran. A fork of usage-quota 0.1.6.",
+      "version": "0.15.1",
       "license": "MIT",
       "keywords": [
         "usage",

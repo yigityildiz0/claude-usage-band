@@ -22,14 +22,8 @@ const TICK = '#767d8d'
 export const SWATCH: Record<string, string> = { Messages: '#0987a8', Tools: '#7968eb', Other: '#767d8d' }
 export const BUFFER = '#767d8d99'
 export const BUFFER_CELL = '#767d8d'
-const SWITCH_OFF = '#767d8d'
-const SWITCH_ON = '#149245'
-// the light under the pointer, see-through so it reads on either ground
-export const LIT = '#8a8f9c2e'
-export const LIT_BORDER = '#8a8f9c5c'
-// fully see-through: the unlit border, and the press's own hover tint, which drew a
-// square frame round the light (the word "transparent" draws white or nothing)
-export const CLEAR = '#00000000'
+// the one mark of the pointer: a thin line or an edge in Claude's own colour; no ground ever lights up
+export const LIT = 'claude'
 
 // 5 hour first, then Weekly, then a model's own weekly counter
 export const order = (kind: string) => (kind === 'five_hour' ? 0 : kind === 'seven_day' ? 1 : 2)
@@ -58,29 +52,6 @@ const BAR_PX = 6
 export const SVG_BAR_H = 10
 const SVG_BAR_Y = (SVG_BAR_H - BAR_PX) / 2
 const BAR_R = BAR_PX / 2
-
-// an iOS-style switch: a slim pill, the knob right and green when on, left and grey when off
-export const SWITCH_W = 30
-export const SWITCH_H = 18
-const SWITCH_PAD = 2
-// the cells the switch's box takes: the press under it is clipped to this, so the
-// app's own button tint can't spill onto the text beside it
-export const SWITCH_CELLS = 4
-// the box behind the switch measures a pixel off the drawing: nudge half a pixel
-// so the pill sits in the hover light's centre
-const SWITCH_NUDGE = 0.5
-
-export function switchSvg(on: boolean): string {
-  const w = SWITCH_W - 2 * SWITCH_PAD
-  const tall = SWITCH_H - 2 * SWITCH_PAD
-  const p = SWITCH_PAD
-  const knob = p + (on ? w - tall / 2 : tall / 2)
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${SWITCH_W}" height="${SWITCH_H}" viewBox="${-SWITCH_NUDGE} ${-SWITCH_NUDGE} ${SWITCH_W} ${SWITCH_H}">` +
-    `<rect x="${p}" y="${p}" width="${w}" height="${tall}" rx="${tall / 2}" fill="${on ? SWITCH_ON : SWITCH_OFF}"/>` +
-    `<circle cx="${knob}" cy="${p + tall / 2}" r="${tall / 2 - 2}" fill="#ffffff"/></svg>`
-  )
-}
 
 // a thin rounded bar drawn in 1:1 pixel units so pill corners never squash, with a
 // translucent bordered track and an optional 2px pace tick extending above and below
@@ -148,7 +119,8 @@ export function usedCellRuns(usedPct: number, level: Level, cells: number, marke
   return runs
 }
 
-export function contextCellRuns(segments: Segment[], cells: number): CellRun[] {
+/** `marker`: where Claude compacts, in % of the bar: that cell is the notch. */
+export function contextCellRuns(segments: Segment[], cells: number, marker?: number): CellRun[] {
   const n = Math.max(1, Number.isFinite(cells) ? Math.floor(cells) : 1)
   const clean = segments.map(s => ({ ...s, share: Number.isFinite(s.share) && s.share > 0 ? s.share : 0 }))
   const total = clean.reduce((sum, s) => sum + s.share, 0) || 1
@@ -163,12 +135,16 @@ export function contextCellRuns(segments: Segment[], cells: number): CellRun[] {
     p.count += 1
     left -= 1
   }
-  return parts
-    .filter(p => p.count > 0)
-    .map(p => ({
-      color: p.s.kind === 'free' ? TRACK_CELL : p.s.color,
-      text: (p.s.kind === 'free' ? '─' : p.s.kind === 'buffer' ? '┄' : '━').repeat(p.count),
-    }))
+  const drawn = parts.flatMap(p =>
+    Array.from({ length: p.count }, () => ({ color: p.s.kind === 'free' ? TRACK_CELL : p.s.color, text: p.s.kind === 'free' ? '─' : p.s.kind === 'buffer' ? '┄' : '━' })),
+  )
+  if (marker !== undefined && Number.isFinite(marker) && drawn.length > 0) drawn[Math.max(0, Math.min(drawn.length - 1, Math.round((marker / 100) * n)))] = { color: 'text', text: '┃' }
+  return drawn.reduce<CellRun[]>((runs, cell) => {
+    const prev = runs[runs.length - 1]
+    if (prev && prev.color === cell.color) prev.text += cell.text
+    else runs.push(cell)
+    return runs
+  }, [])
 }
 
 // a reading this old, with the asks meant to renew it every 2 minutes, is marked old

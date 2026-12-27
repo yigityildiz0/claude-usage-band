@@ -15,14 +15,13 @@ import { calibrate, loadRatios } from './baglam'
 import { reset as resetKadran } from './cetvel'
 import { stringsOf } from './dil'
 import { debug, isUnseated, messageOf, proc, readIsOn, readView, takeSeat, thisChat, touch, updateIsOn } from './durum'
-import { keyOf, pruneStore } from './esik'
-import { dataDir, fileOf, get as keepGet, healthOf as storeHealth, mend as mendStore, whenBroken } from './kalici'
+import { dataDir, get as keepGet, healthOf as storeHealth, mend as mendStore, tidy, whenBroken } from './kalici'
 import { DAY, makeGate, sweepIfDue, type SweepRule } from './kaynak'
 import { isAskDue } from './limitler'
 import { hasMoved, lookKadran, refresh, resetReading, roughSums } from './okuma'
 import { decide as decideOwner, type Verdict } from './sahip'
 import { sweepShared } from './shared'
-import { loadAuto, resetCompacting } from './sikistirma'
+import { resetCompacting } from './sikistirma'
 
 const TICK_MS = 5_000
 const BEAT_STALE_MS = 4 * TICK_MS
@@ -170,20 +169,21 @@ async function checkOwner($: EngineInterface, now: number): Promise<void> {
   else isBooted = false
 }
 
-// Housekeeping: the daily rotation of what this mod keeps on disk and in the store (kaynak.ts, shared.ts, esik.ts).
+// Housekeeping: the daily rotation of what this mod keeps on disk (kaynak.ts, shared.ts).
 // Each folder has its mark, so any number of chats sweep once a day.
+// (the fallback files of the auto compact records kept up to 0.12: nothing reads them, they age out)
 const DEPO_RULES: readonly SweepRule[] = [{ match: /^autoCompact%3A.+\.json$/, maxAgeMs: 90 * DAY, keep: 100 }]
 async function housekeeping($: EngineInterface): Promise<void> {
   const now = await $.clock.now()
   const chat = await thisChat($)
   await sweepShared($, now, chat)
   const dir = await dataDir($)
-  if (dir) await sweepIfDue($, `${dir}/depo`, DEPO_RULES, now, DAY, new Set([fileOf(keyOf(chat))]))
-  await pruneStore($, chat)
+  if (dir) await sweepIfDue($, `${dir}/depo`, DEPO_RULES, now, DAY)
 }
 
 async function countIfDrawn($: EngineInterface): Promise<void> {
-  if ((await readView($)).mode === 'serit' || !(await readIsOn($))) return
+  const { mode } = await readView($)
+  if (mode === 'serit' || mode === 'kutu' || !(await readIsOn($))) return
   if (await calibrate($, roughSums())) await refresh($)
 }
 
@@ -277,6 +277,7 @@ async function boot($: EngineInterface): Promise<void> {
   await step('depo', () => careForStore($, true))
   isStoreLooked = true
   await step('eski ayarlar', () => migrateStore($))
+  await step('eski kayıtlar', () => tidy($, now))
   // the language before the command is registered, and before anything is drawn
   await step('dil', () => loadLang($))
   // a command another copy of this mod holds is no reason to stop here
@@ -289,10 +290,7 @@ async function boot($: EngineInterface): Promise<void> {
     const isShown = await keepGet($, 'bandOn')
     if (typeof isShown === 'boolean' && isShown !== (await readIsOn($))) await updateIsOn($, () => isShown)
   })
-  await step('otomatik sıkıştırma', async () => {
-    await resetCompacting($)
-    await loadAuto($)
-  })
+  await step('sıkıştırma', () => resetCompacting($))
   await step('görünüm', () => syncView($))
   await step('özgün mod', () => checkOriginal($))
   // what this chat already holds, at once

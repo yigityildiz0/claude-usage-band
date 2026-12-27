@@ -3,6 +3,29 @@
 Versions between 0.5.0 and 0.10.4 were not all published; changes whose exact version was not
 recorded are grouped under "0.6.0 to 0.10.0".
 
+## 0.15.1
+
+What you will see:
+
+- **A new look.** The quota and the context are two gauges of equal length: a sign, a percentage and one small
+  number. Words appear only when something needs you.
+- **Four views.** The new **Box** clears the band's row and leaves one small box beside the message box. The
+  strip is one thin line of signs and numbers. Click a gauge to open the details.
+- **The buttons answer at once.** The view changes without waiting for the disk, presses in a row do not pile
+  up, and the other buttons go on working while a chat is compacted.
+- **Nothing pops up or lights up** under the pointer: one thin line shows under the sign you are on.
+- Where Claude Code's compaction point is known, the context turns amber near it instead of at 50%.
+
+Changed on purpose:
+
+- **The band no longer compacts a chat by itself.** The percentage choice and the `otoEsik` option are gone;
+  Claude Code compacts at its own threshold, which you choose in Claude Code. The band shows that point, and
+  the Compact button stays.
+
+**Türkçe özet:** Yeni görünüm: iki eşit gösterge, simgeler ve gerektiğinde çıkan sözcükler. Yeni **Kutu** görünümü
+mesaj kutusunun yanında tek küçük kutu bırakır. Düğmeler beklemeden yanıt verir. Bant artık kendiliğinden
+sıkıştırmaz; yüzde seçimi ve `otoEsik` ayarı kalktı, eşik Claude Code'da seçilir.
+
 ## 0.12.1
 
 - **A default auto-compact % of your own (`otoEsik`):** off by default. When you set it (15-95), chats where you

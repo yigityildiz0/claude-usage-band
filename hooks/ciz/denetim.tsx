@@ -1,76 +1,89 @@
 import type { EngineInterface, RenderElement } from 'claude-code'
 
-// The controls beside (or under) the headline: auto compact's switch and its one %, the Compact button, the views.
+// The controls at the right edge: four buttons of one size (compact now, the details, the strip, the box). Icons in the
+// short view; icon and word in the detailed one, which so says what each icon means.
+import type { Mode } from '../../types'
 import { setMode } from '../ayarlar'
-import { fmtPct } from '../dil'
-import { AT_MAX, AT_MIN, compactNow, stepAt, toggleAuto } from '../sikistirma'
-import { colsOf } from './ortak'
-import { CLEAR, LIT, LIT_BORDER, MUTED, SWITCH_CELLS, SWITCH_H, SWITCH_W, TEXT_STATUS, switchSvg } from './parcalar'
+import type { Control } from '../dil'
+import { compactNow } from '../sikistirma'
+import { colsOf, icon, iconCells, space, underline } from './ortak'
+import { GLYPH, type IconName } from './ikon'
+import { LIT, MUTED } from './parcalar'
 import type { Canvas } from './tuval'
 
-const PCT_CELLS = 4
+/** `row`: the icons in one row; `grid`: two over two, beside stacked gauges; `words`: each with its word. */
+export type Shape = 'row' | 'grid' | 'words'
 
-/** What the controls take, worked out from their words, so the headline sits beside them only where both fit. */
-export function controlsSize(c: Canvas): { auto: number; actions: number; all: number } {
-  const { Svg, t, auto, lead, isCompactingNow, mode } = c
-  const at = lead?.by === 'claude' ? colsOf(c, t.engineAtShort(lead.at)) : PCT_CELLS
-  const autoCols = (Svg ? SWITCH_CELLS : 1) + 1 + colsOf(c, t.autoCompactLabel) + (auto.isOn ? 1 + 1 + 1 + at + 1 + 1 : lead ? 1 + at : 0)
-  const actions =
-    colsOf(c, isCompactingNow ? t.compactingBtn : t.compactBtn) + (Svg ? 3 : 4) + 1 +
-    colsOf(c, mode.mode === 'kisa' ? t.btnToDetailed : t.btnToCompact) + (Svg ? 2 : 0) + 1 +
-    colsOf(c, t.btnToStrip) + (Svg ? 2 : 0)
-  return { auto: autoCols, actions, all: autoCols + 2 + actions }
+type Item = { key: string; icon: IconName; control: Control }
+const itemsOf = (c: Canvas, isDetailed: boolean): Item[] => [
+  { key: 'compact', icon: 'compact', control: c.isCompactingNow ? 'compacting' : 'compact' },
+  isDetailed ? { key: 'collapse', icon: 'fold', control: 'fold' } : { key: 'collapse', icon: 'open', control: 'open' },
+  { key: 'hide', icon: 'strip', control: 'strip' },
+  { key: 'box', icon: 'box', control: 'box' },
+]
+const MODE_OF: Partial<Record<Control, Mode>> = { open: 'detayli', fold: 'kisa', strip: 'serit', box: 'kutu' }
+function pressed($: EngineInterface, control: Control): void {
+  const mode = MODE_OF[control]
+  if (mode) void setMode($, mode)
+  else compactNow($)
 }
 
-export function controls($: EngineInterface, c: Canvas, isBeside: boolean): RenderElement {
-  const { Box, Text, Button, Svg, t, lang, auto, lead, context, mode, isCompactingNow } = c
-  const isShort = mode.mode === 'kisa'
-  const isClaudes = lead?.by === 'claude'
-  // one number: the % that compacts first. Claude's own is shown faded (nothing to set there), and amber once past
-  const atText = lead ? (
-    <Box key="autoAt" {...(isClaudes ? {} : { width: PCT_CELLS })} flexDirection="row" flexShrink={0} justifyContent="center" alignItems="center">
-      <Text weight={isClaudes ? 'regular' : 'semibold'} size="footnote" tabular {...(isClaudes ? { color: context.percent >= lead.at ? TEXT_STATUS[1] : MUTED } : {})}>
-        {isClaudes ? t.engineAtShort(lead.at) : fmtPct(lead.at, lang)}
-      </Text>
-    </Box>
-  ) : null
+// a card is as wide as it is drawn; the phone's and the editor's own buttons add their padding; a terminal glyph is a cell
+const cellOf = (c: Canvas): number => (c.button === 'card' ? 3 : c.button === 'cells' ? 1 : 4)
+const gapOf = (c: Canvas): number => (c.button === 'cells' ? 2 : 0.25)
+const apartOf = (c: Canvas, shape: Shape): number => (c.Svg && shape !== 'grid' ? space(c, 'xs') : 0)
+const wordCells = (c: Canvas, item: Item): number => (c.button === 'text' ? 3 : 0) + iconCells(c) + 1 + colsOf(c, c.t.btnWord[item.control]) + (c.button === 'card' ? 1 : 0)
+
+export function controlsSize(c: Canvas, shape: Shape, isDetailed: boolean): number {
+  const items = itemsOf(c, isDetailed)
+  if (shape === 'words') return items.reduce((sum, x) => sum + wordCells(c, x), 0) + gapOf(c) * (items.length - 1) + apartOf(c, shape)
+  const across = shape === 'row' ? items.length : 2
+  return across * cellOf(c) + gapOf(c) * (across - 1) + apartOf(c, shape)
+}
+
+function button($: EngineInterface, c: Canvas, item: Item, shape: Shape): RenderElement {
+  const { Box, Text, Button, t } = c
+  const word = shape === 'words' ? t.btnWord[item.control] : undefined
+  const isBusy = item.control === 'compacting'
+  const press = () => pressed($, item.control)
+  // (its name for a screen reader; drawn is the icon)
+  const label = t.btnTip[item.control]
+  if (c.button !== 'card') {
+    return (
+      <Button key={item.key} plain label={label} dimColor={isBusy} hover={{ color: LIT }} onPress={press}>
+        <Text>{word ? `${GLYPH[item.icon]} ${word}` : GLYPH[item.icon]}</Text>
+      </Button>
+    )
+  }
   return (
-    <Box key="controlsRow" flexDirection="row" alignItems="center" columnGap={1} rowGap={0} flexShrink={isBeside ? 0 : 1} flexWrap="wrap" minWidth={0}>
-      <Box flexDirection="row" alignItems="center" columnGap={1} flexWrap="wrap" flexShrink={1} minWidth={0}>
-        <Box flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
-          {Svg ? (
-            <Box key="autoSwitch" width={SWITCH_CELLS} height={1} overflow="hidden" flexShrink={0}>
-              <Box position="absolute" top={0} left={0} width={SWITCH_CELLS} height={1} borderStyle="round" borderColor={CLEAR} hover={{ backgroundColor: LIT, borderColor: LIT_BORDER }} />
-              <Box position="absolute" top={0} left={0} width={SWITCH_CELLS} height={1} alignItems="center" justifyContent="center">
-                <Svg alt={t.autoCompactAlt(auto.isOn)} source={switchSvg(auto.isOn)} width={SWITCH_W} height={SWITCH_H} />
-              </Box>
-              <Box position="absolute" top={0} left={0}>
-                <Button key="auto" label={'   '} plain hover={{ backgroundColor: CLEAR }} onPress={() => void toggleAuto($)} />
-              </Box>
-            </Box>
-          ) : (
-            <Button key="auto" label={auto.isOn ? '●' : '○'} plain onPress={() => void toggleAuto($)} />
-          )}
-          <Text size="footnote" weight={auto.isOn ? 'medium' : 'regular'}>{t.autoCompactLabel}</Text>
-        </Box>
-        {auto.isOn && lead ? (
-          <Box key="autoStepper" flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
-            <Button key="autoDown" label={t.stepDownLabel} plain dimColor={lead.at <= AT_MIN} hover={{ backgroundColor: LIT }} onPress={() => void stepAt($, -1)} />
-            {atText}
-            <Button key="autoUp" label={t.stepUpLabel} plain dimColor={isClaudes || lead.at >= AT_MAX} hover={{ backgroundColor: LIT }} onPress={() => void stepAt($, 1)} />
-          </Box>
-        ) : (
-          atText
-        )}
+    <Button key={item.key} plain label={label} onPress={press}>
+      <Box {...(word ? { paddingLeft: 0.5, paddingRight: 0.5 } : { width: cellOf(c) })} height={1} flexDirection="row" alignItems="center" justifyContent="center" columnGap={0.5}>
+        {icon(c, item.icon, 16)}
+        {word ? <Text size="footnote" color={MUTED} hover={{ color: LIT }} wrap="truncate-end">{word}</Text> : null}
       </Box>
-      <Box key="viewActions" flexDirection="row" alignItems="center" columnGap={1} flexWrap="wrap" flexShrink={isBeside ? 0 : 1} minWidth={0}>
-        <Box key="compactBox" marginLeft={isBeside ? 1 : 0} flexShrink={0}>
-          <Button key="compact" label={isCompactingNow ? t.compactingBtn : t.compactBtn} dimColor={isCompactingNow} hover={{ backgroundColor: LIT }} onPress={() => compactNow($)} />
-        </Box>
-        {/* detailed <-> short, and down to the one-line strip */}
-        <Button key="collapse" label={isShort ? t.btnToDetailed : t.btnToCompact} plain dimColor hover={{ backgroundColor: LIT }} onPress={() => void setMode($, isShort ? 'detayli' : 'kisa')} />
-        <Button key="hide" label={t.btnToStrip} plain dimColor hover={{ backgroundColor: LIT }} onPress={() => void setMode($, 'serit')} />
-      </Box>
+    </Button>
+  )
+}
+
+export function controls($: EngineInterface, c: Canvas, shape: Shape, isDetailed: boolean): RenderElement {
+  const { Box } = c
+  const items = itemsOf(c, isDetailed)
+  // what acts on the chat stands apart from the three that only change the view
+  const row = (part: Item[]) => (
+    <Box flexDirection="row" alignItems="center" columnGap={gapOf(c)} flexShrink={0}>
+      {/* a key of its own each: the pointer warms the one it is on, never its neighbours */}
+      {part.map(item => <Box key={`${item.key}Spot`} marginRight={item === items[0] ? apartOf(c, shape) : 0} flexShrink={0}>
+        {button($, c, item, shape)}
+        {c.button === 'card' ? underline(c, shape === 'words' ? 0.5 : (cellOf(c) - iconCells(c)) / 2, iconCells(c)) : null}
+      </Box>)}
     </Box>
+  )
+  return shape === 'grid' ? (
+    <Box key="viewActions" flexDirection="column" flexShrink={0} rowGap={c.Svg ? 0.25 : 0}>
+      {row(items.slice(0, 2))}
+      {row(items.slice(2))}
+    </Box>
+  ) : (
+    <Box key="viewActions" flexShrink={0}>{row(items)}</Box>
   )
 }

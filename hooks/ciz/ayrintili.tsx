@@ -1,234 +1,155 @@
 import type { RenderElement } from 'claude-code'
 
-// The detailed view: Claude's limits (a bar each, and under it what is left, when it resets and
-// where the pace ends, in that order) and
-// the context by what fills it. Side by side from 84 cells, one above the other below that.
-import { fmtPct, fmtUsed } from '../dil'
+// The detailed view: the plan's windows and the context as two columns of one make: a sign and a name with how full at
+// its right, the bar, then rows of a word and its value. Side by side from 84 cells, one above the other below that.
+import { fmtPct } from '../dil'
+import { proc } from '../durum'
 import { isScoped, scopeName } from '../plan'
-import { detailNoteOf, leftOf, markerOf, shortClock, usedOf, type Forecast } from '../tahmin'
-import { colsOf, contextBar, dotLine, pctText, rowsOf, usedBar } from './ortak'
+import { detailNoteOf, leftOf, markerOf, shortClock, usedOf, type Forecast, type Level } from '../tahmin'
+import { colsOf, contextBar, icon, iconCells, pctText, rowsOf, usedBar } from './ortak'
 import { MUTED, TEXT_STATUS, tokens } from './parcalar'
 import type { Canvas, ShownCategory } from './tuval'
 
-// two columns need 40 cells each (the context's % and free text on one row) and 4 between
 const SPLIT_GAP = 4
 const MIN_COLUMN = 40
 
-type Layout = { isSplit: boolean; column: number; isWide: boolean; isContextLine: boolean }
+type Layout = { isSplit: boolean; column: number }
 function layoutOf(c: Canvas): Layout {
-  const isSplit = c.innerWidth >= MIN_COLUMN * 2 + SPLIT_GAP
-  const column = isSplit ? Math.floor((c.innerWidth - SPLIT_GAP) / 2) : c.innerWidth
-  return { isSplit, column, isWide: column >= 32, isContextLine: column >= 36 }
+  const isSplit = hasPlan(c) && c.innerWidth >= MIN_COLUMN * 2 + SPLIT_GAP
+  return { isSplit, column: isSplit ? Math.floor((c.innerWidth - SPLIT_GAP) / 2) : c.innerWidth }
+}
+// the "context only" band has no plan to speak of
+const hasPlan = (c: Canvas): boolean => c.limits.length > 0 || proc.bandView !== 'baglam'
+
+/** A row: a word at the left, its value at the right. The first of `values` that fits is drawn. */
+type Row = { key: string; name: string; dot?: string; values: string[]; level?: Level; isStrong?: boolean }
+
+const nameCols = (c: Canvas, r: Row): number => (r.dot ? 2 : 0) + colsOf(c, r.name)
+const valueOf = (c: Canvas, r: Row, column: number): string => r.values.find(v => nameCols(c, r) + 2 + colsOf(c, v) + (r.level ? 2 : 0) <= column) ?? r.values[r.values.length - 1]!
+// a value no wording of which fits beside its word goes under it
+const isUnder = (c: Canvas, r: Row, column: number): boolean => nameCols(c, r) + 2 + colsOf(c, valueOf(c, r, column)) + (r.level ? 2 : 0) > column
+const heightOf = (c: Canvas, r: Row, column: number): number => (isUnder(c, r, column) ? 1 + rowsOf(c, valueOf(c, r, column), column - 2) : 1)
+
+function rowBox(c: Canvas, r: Row, column: number): RenderElement {
+  const { Box, Text } = c
+  const color = r.level ? TEXT_STATUS[r.level] : r.isStrong ? 'text' : MUTED
+  return (
+    <Box key={r.key} flexDirection={isUnder(c, r, column) ? 'column' : 'row'} justifyContent="space-between">
+      <Box flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
+        {r.dot ? <Text color={r.dot}>●</Text> : null}
+        <Text size="footnote">{r.name}</Text>
+      </Box>
+      <Box flexDirection="row" alignItems="center" columnGap={1} flexShrink={1} minWidth={0}>
+        {r.level ? <Text size="footnote" color={color}>▲</Text> : null}
+        <Text size="footnote" weight={r.isStrong ? 'medium' : 'regular'} color={color} tabular wrap="wrap">{valueOf(c, r, column)}</Text>
+      </Box>
+    </Box>
+  )
 }
 
-// The label column: wide enough for the longest row label within 4/10 of the column (a model's "Haftalık · Fable"),
-// never under 8. A label too long for it is that model's name alone, cut only when even that is too long
-function rowLabel(c: Canvas, f: Forecast, column: number): string {
-  const cap = Math.max(8, Math.floor(column * 0.4))
-  const full = c.t.windowRowLabel(f.kind)
+// A model's counter by its whole name, or by the model's alone; cut only when even that is too long
+function nameOf(c: Canvas, f: Forecast, column: number): string {
+  const full = c.t.windowLabel(f.kind)
+  const cap = Math.floor((column - iconCells(c) - 8) / c.glyph)
   if (!isScoped(f.kind) || full.length <= cap) return full
   const short = scopeName(f.kind)
   return short.length <= cap ? short : `${short.slice(0, Math.max(1, cap - 1))}…`
 }
 
-type Note = {
-  /** Nothing where the note says it all (full, or not begun). */
-  left: string | undefined
-  reset: string
-  pace: string | undefined
-  isAlert: boolean
-  /** How the three share the rows: all on one, the pace on a second, or one each. */
-  fit: 'one' | 'two' | 'stack'
-  rows: number
-}
-const DOT = 3
-function noteLayout(c: Canvas, f: Forecast, column: number, canJoin: boolean): Note {
-  const { reset, pace } = detailNoteOf(f, c.now, c.lang)
-  const left = f.status === 'ok' || f.status === 'out' ? c.t.answerLeft(leftOf(f)) : undefined
+/** Where several windows share the column, what is left stands beside the name and saves each a row. */
+const isDense = (c: Canvas): boolean => c.limits.length > 1
+
+function planRows(c: Canvas, f: Forecast): Row[] {
+  const { t } = c
+  const { left, reset, pace } = detailNoteOf(f, c.now, c.lang)
   // a run-out far off, with little used, is no alarm: its colour is still green
   const isAlert = f.status === 'hit' || (f.status === 'out' && f.level > 0)
-  const mark = isAlert ? 2 : 0
-  const first = (left ? colsOf(c, left) + DOT : 0) + colsOf(c, reset)
-  const second = pace ? mark + colsOf(c, pace) : 0
-  const base = { left, reset, pace, isAlert }
-  if (!pace) return first + mark <= column ? { ...base, fit: 'one', rows: 1 } : { ...base, fit: 'stack', rows: (left ? 1 : 0) + rowsOf(c, reset, column - mark) }
-  if (canJoin && first + DOT + second <= column) return { ...base, fit: 'one', rows: 1 }
-  const paceRows = rowsOf(c, pace, column - mark)
-  return first <= column ? { ...base, fit: 'two', rows: 1 + paceRows } : { ...base, fit: 'stack', rows: 1 + rowsOf(c, reset, column) + paceRows }
-}
-
-/** One layout for every window: where one of them needs a second row for its pace, they all take it. */
-function notesOf(c: Canvas, column: number): Note[] {
-  const notes = c.limits.map(f => noteLayout(c, f, column, true))
-  return notes.every(n => n.fit === 'one') ? notes : c.limits.map(f => noteLayout(c, f, column, false))
-}
-
-/** What is left, when it resets, where the pace ends. */
-function noteBlock(c: Canvas, f: Forecast, n: Note): RenderElement {
-  const { Box, Text } = c
-  const status = n.isAlert ? TEXT_STATUS[f.level] : MUTED
-  const dot = () => <Text size="footnote" color={MUTED}>·</Text>
-  const left = n.left ? <Text size="footnote" weight="medium" tabular>{n.left}</Text> : null
-  // the sign stands with the answer it is about: the run-out, or the window being full
-  const marked = (text: string) => (
-    <Box flexDirection="row" alignItems="center" columnGap={1} flexShrink={1} minWidth={0}>
-      {n.isAlert ? <Text size="footnote" color={status}>▲</Text> : null}
-      <Box flexShrink={1} minWidth={0}>
-        <Text size="footnote" color={status} wrap="wrap">{text}</Text>
-      </Box>
-    </Box>
-  )
-  const reset = n.pace === undefined ? marked(n.reset) : <Text size="footnote" color={MUTED} wrap="wrap">{n.reset}</Text>
-  const pace = n.pace === undefined ? null : marked(n.pace)
-  return n.fit === 'stack' ? (
-    <Box flexDirection="column">
-      {left}
-      {reset}
-      {pace}
-    </Box>
-  ) : (
-    <Box flexDirection="column">
-      <Box flexDirection="row" alignItems="center" columnGap={1}>
-        {left}
-        {left ? dot() : null}
-        {reset}
-        {pace && n.fit === 'one' ? dot() : null}
-        {n.fit === 'one' ? pace : null}
-      </Box>
-      {n.fit === 'two' ? pace : null}
-    </Box>
-  )
+  return [
+    ...(left && !isDense(c) ? [{ key: 'left', name: t.rowLeft, values: [left], isStrong: true }] : []),
+    { key: 'reset', name: t.rowReset, values: [reset] },
+    ...(pace ? [{ key: 'pace', name: t.rowPace, values: [pace], ...(isAlert ? { level: f.level } : {}) }] : []),
+  ]
 }
 
 const GROUPS = ['Messages', 'Tools', 'Other'] as const
-const legendOf = (c: Canvas): ShownCategory[] =>
-  GROUPS.map(name => c.context.shown.find(x => x.name === name && x.kind === 'used')).filter((x): x is ShownCategory => x !== undefined)
-
-/** The last compaction, by whom and from what to what, and how many the subagents had of their own. */
-function compactedText(c: Canvas): string | undefined {
-  const { t, lang, now, compacted } = c
+function contextRows(c: Canvas): Row[] {
+  const { t, lang, now, context, compacted } = c
+  const { room } = context
+  const groups = GROUPS.map(name => context.shown.find(x => x.name === name && x.kind === 'used')).filter((x): x is ShownCategory => x !== undefined)
   const { last, agents } = compacted
-  if (!last && !agents) return undefined
-  const sizes = last?.before && last.after ? t.compactedSizes(tokens(last.before), tokens(last.after)) : undefined
-  return [last ? t.compactedAt(shortClock(last.at, now, lang), t.compactedBy[last.by]) : undefined, sizes, agents > 0 ? t.compactedAgents(agents) : undefined].filter(Boolean).join(' · ')
+  const at = last ? shortClock(last.at, now, lang) : ''
+  const by = last ? t.compactedBy[last.by] : ''
+  const sizes = last?.before && last.after ? `${tokens(last.before)} → ${tokens(last.after)}` : undefined
+  return [
+    ...groups.map(x => ({ key: x.name, name: t.contextGroups[x.name] ?? x.name, dot: x.color, values: [tokens(x.tokens)], isStrong: true })),
+    // the room until Claude compacts, or (it does not say) what is free: one of the two
+    ...(room
+      ? [{
+          key: 'room',
+          name: t.rowCompacts,
+          values: room.state === 'off' ? [t.roomOff] : room.state === 'past' ? [t.compactsPast(room.at), t.compactsNext] : [t.compactsAt(room.at, room.left), t.compactsLeft(room.left)],
+          ...(room.state === 'near' || room.state === 'past' ? { level: 1 as const } : {}),
+        }]
+      : []),
+    ...(context.isKnown && (!room || room.state === 'off') ? [{ key: 'free', name: t.rowFree, values: [context.free] }] : []),
+    ...(last ? [{ key: 'last', name: t.rowLast, values: [[at, by, sizes].filter(Boolean).join(' · '), [at, sizes ?? by].filter(Boolean).join(' · ')] }] : []),
+    ...(agents > 0 ? [{ key: 'agents', name: t.rowAgents, values: [t.compactedAgents(agents)] }] : []),
+  ]
 }
 
 /** The rows the detailed view takes under the header, to know whether it fits the height it is given. */
 export function detailRows(c: Canvas): number {
-  const { Svg, limits, stale } = c
-  const { isSplit, column, isContextLine } = layoutOf(c)
-  const limitRows =
-    1 + (limits.length === 0 ? 1 : 0) + (stale ? rowsOf(c, stale.text, column) : 0) +
-    notesOf(c, column).reduce((sum, n) => sum + 1 + n.rows, 0) + Math.max(0, limits.length - 1)
-  const said = compactedText(c)
-  const contextRows = (isContextLine ? 1 : 2) + 1 + (Svg ? 0 : 1) + legendOf(c).length + (said ? rowsOf(c, said, column) : 0)
-  return isSplit ? Math.max(limitRows, contextRows) : limitRows + 1 + contextRows
+  const { isSplit, column } = layoutOf(c)
+  const sum = (rows: Row[]) => rows.reduce((n, r) => n + heightOf(c, r, column), 0)
+  const plan = hasPlan(c) ? c.limits.reduce((n, f) => n + 2 + sum(planRows(c, f)), 0) + (c.limits.length === 0 ? 2 : c.limits.length - 1) : 0
+  const context = 2 + sum(contextRows(c))
+  return isSplit ? Math.max(plan, context) : plan + (plan > 0 ? 1 : 0) + context
 }
 
-function limitsBlock(c: Canvas, { isSplit, column, isWide }: Layout): RenderElement {
-  const { Box, Text, Svg, t, lang, limits, list, bind, stale, gap } = c
-  const pctCells = isWide ? (lang === 'tr' ? 11 : 10) : 4
-  const labels = limits.map(f => rowLabel(c, f, column))
-  const notes = notesOf(c, column)
-  const labelCells = Math.max(8, ...labels.map(l => l.length))
-  const barCells = Math.max(6, column - labelCells - 2 - pctCells)
+type Block = { key: string; icon: 'quota' | 'context'; name: string; tag?: string; pct: string; level: Level; bar: RenderElement; rows: Row[] }
+function block(c: Canvas, b: Block, column: number): RenderElement {
+  const { Box, Text, Svg } = c
   return (
-    <Box flexDirection="column" {...(isSplit ? { width: column, flexShrink: 0 } : { flexShrink: 1, minWidth: 0 })}>
-      <Box flexDirection="row" alignItems="center" columnGap={1}>
-        <Text size="body" weight="semibold">{t.claudeTitle}</Text>
-        {!isWide ? <Text size="footnote" color={MUTED}>{t.claudeHint}</Text> : null}
+    <Box key={b.key} flexDirection="column" width={column} flexShrink={0}>
+      <Box flexDirection="row" justifyContent="space-between" alignItems="center">
+        <Box flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
+          {icon(c, b.icon)}
+          <Text weight="semibold" size="body">{b.name}</Text>
+          {b.tag ? <Text size="footnote" color={MUTED} tabular>{b.tag}</Text> : null}
+        </Box>
+        {pctText(c, b.pct, b.level, 'body')}
       </Box>
-      {limits.length === 0 ? <Text size="footnote" color={MUTED} wrap="wrap">{t.noLimitsYet}</Text> : null}
-      {stale ? dotLine(c, stale.text, 1) : null}
-      {limits.map((f, i) => {
-        const usedPct = f.status === 'idle' ? 0 : usedOf(f)
-        return (
-          <Box flexDirection="column" marginTop={i > 0 ? 1 : Svg ? gap : 0}>
-            <Box flexDirection="row" alignItems="center">
-              <Box width={labelCells} flexShrink={0}>
-                <Text weight="medium" size="footnote" underline={isBinding(f, bind, list)} wrap="truncate-end">{labels[i]}</Text>
-              </Box>
-              <Box width={1} flexShrink={0} />
-              {usedBar(c, t.barAltLimit(t.windowRowLabel(f.kind), usedPct), usedPct, f.level, barCells, markerOf(f))}
-              <Box width={1} flexShrink={0} />
-              {pctText(c, isWide ? fmtUsed(usedPct, lang) : fmtPct(usedPct, lang), f.level, 'body', pctCells)}
-            </Box>
-            {noteBlock(c, f, notes[i]!)}
-          </Box>
-        )
-      })}
-    </Box>
-  )
-}
-
-/** The window that binds first is underlined, where there is more than one to tell apart. */
-export const isBinding = (f: Forecast, bind: Forecast | undefined, list: readonly Forecast[]): boolean =>
-  bind !== undefined && f.kind === bind.kind && list.filter(x => x.status !== 'idle' && !isScoped(x.kind)).length > 1
-
-function contextBlock(c: Canvas, { isSplit, column, isContextLine }: Layout): RenderElement {
-  const { Box, Text, Svg, t, lang, gap, context } = c
-  const used = context.used
-  const free = context.isKnown ? t.contextFree(context.free) : ''
-  // the model's own window beside the one Claude compacts in, where the row has room for both
-  const tag = colsOf(c, `${t.contextTitle} ${context.tagLong}  ${used} ${free}`) + 2 <= column ? context.tagLong : context.tag
-  const title = (
-    <Box flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
-      <Text weight="semibold" size="body">{t.contextTitle}</Text>
-      {tag ? <Text size="footnote" color={MUTED} tabular>{tag}</Text> : null}
-    </Box>
-  )
-  const stats = (
-    <Box flexDirection="row" alignItems="center" columnGap={1} flexWrap="wrap" flexShrink={isContextLine ? 0 : 1} minWidth={0}>
-      <Text size="body" weight="semibold" tabular color={TEXT_STATUS[context.level]}>{used}</Text>
-      {free ? <Text size="footnote" color={MUTED} tabular>{free}</Text> : null}
-    </Box>
-  )
-  const compacted = compactedText(c)
-  return (
-    <Box flexDirection="column" {...(isSplit ? { width: column, flexShrink: 0 } : { flexShrink: 1, minWidth: 0 })}>
-      {isContextLine ? (
-        <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap={2}>
-          {title}
-          {stats}
-        </Box>
-      ) : (
-        <Box flexDirection="column">
-          {title}
-          {stats}
-        </Box>
-      )}
-      <Box marginTop={Svg ? gap : 0}>{contextBar(c, column)}</Box>
-      <Box flexDirection="column" marginTop={gap} rowGap={Svg ? 0.5 : 0}>
-        {legendOf(c).map(x => (
-          <Box flexDirection="row" justifyContent="space-between" alignItems="center">
-            <Box flexDirection="row" alignItems="center" columnGap={1}>
-              <Text color={x.color}>●</Text>
-              <Text size="footnote">{t.contextGroups[x.name] ?? x.name}</Text>
-            </Box>
-            <Box minWidth={5} flexDirection="row" justifyContent="flex-end" flexShrink={0}>
-              <Text size="footnote" weight="medium" tabular>{tokens(x.tokens)}</Text>
-            </Box>
-          </Box>
-        ))}
-        {compacted ? <Text key="compacted" size="footnote" color={MUTED} wrap="wrap">{compacted}</Text> : null}
+      {b.bar}
+      <Box flexDirection="column" marginTop={Svg ? 0.25 : 0} rowGap={Svg ? 0.1 : 0}>
+        {b.rows.map(r => rowBox(c, r, column))}
       </Box>
     </Box>
   )
 }
 
 export function detailed(c: Canvas): RenderElement {
-  const { Box, Text } = c
-  const layout = layoutOf(c)
-  return layout.isSplit ? (
-    <Box key="detailSplit" flexDirection="row" columnGap={SPLIT_GAP}>
-      {limitsBlock(c, layout)}
-      {contextBlock(c, layout)}
-    </Box>
-  ) : (
-    <Box key="detailStack" flexDirection="column">
-      {limitsBlock(c, layout)}
-      <Text> </Text>
-      {contextBlock(c, layout)}
+  const { Box, Text, t, lang, limits, context } = c
+  const { isSplit, column } = layoutOf(c)
+  // the first text that fits beside a block's name
+  const beside = (name: string, tags: string[]) => tags.find(x => x && iconCells(c) + 9 + colsOf(c, `${name} ${x}`) <= column)
+  const plan = limits.map(f => {
+    const used = f.status === 'idle' ? 0 : usedOf(f)
+    const name = nameOf(c, f, column)
+    const tag = isDense(c) && (f.status === 'ok' || f.status === 'out') ? beside(name, [t.tipLeft(leftOf(f))]) : undefined
+    return block(c, { key: f.kind, icon: 'quota', name, ...(tag ? { tag } : {}), pct: fmtPct(used, lang), level: f.level, bar: usedBar(c, t.barAltLimit(t.windowLabel(f.kind), used), used, f.level, column, markerOf(f)), rows: planRows(c, f) }, column)
+  })
+  // the model's own window beside the one Claude compacts in, where the row has room for both
+  // (not read yet: said there)
+  const tag = beside(t.contextTitle, context.used === '?' ? [t.contextMissing] : [context.tagLong, context.tag])
+  const right = block(c, { key: 'context', icon: 'context', name: t.contextTitle, ...(tag ? { tag } : {}), pct: context.used, level: context.level, bar: contextBar(c, column), rows: contextRows(c) }, column)
+  return (
+    <Box key={isSplit ? 'detailSplit' : 'detailStack'} flexDirection={isSplit ? 'row' : 'column'} columnGap={SPLIT_GAP} rowGap={1}>
+      {hasPlan(c) ? (
+        <Box flexDirection="column" rowGap={1} width={column} flexShrink={0}>
+          {plan.length > 0 ? plan : <Text size="footnote" color={MUTED} wrap="wrap">{t.noLimitsYet}</Text>}
+        </Box>
+      ) : null}
+      {right}
     </Box>
   )
 }

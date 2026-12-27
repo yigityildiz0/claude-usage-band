@@ -1,0 +1,43 @@
+# Kota Bandı (claude-usage-band)
+
+> A Claude Code plugin (mod) that draws a small band above the message box: how much of the plan is used, when it resets, whether it will last at the present pace, how full the context is, and how far Claude Code's own compaction is. MIT license, a fork of usage-quota 0.1.6.
+
+It is not a standalone app, a website, an npm package or an MCP server. It runs only inside Claude Code 2.1.275 or newer, in the terminal, the desktop app and the mobile apps.
+
+## Install
+
+- Inside Claude Code: `/plugin install kota-bandi --marketplace yigityildiz0/claude-usage-band`
+- If that line is not recognised: `/plugin marketplace add yigityildiz0/claude-usage-band`, then `/plugin install kota-bandi@claude-usage-band`
+- Then `/reload-plugins` in chats that are already open
+- Remove: `/plugin uninstall kota-bandi@claude-usage-band`; its data stays in `~/.claude/plugins/data/kota-bandi/`
+
+## Commands
+
+- `/kota`: turns the band on or off
+- `/kota detailed`, `/kota short`, `/kota strip`, `/kota box`: the four views
+- `/kota lang tr|en|auto`: the language
+
+## Settings and defaults
+
+- `dil` (language): `tr` by default; `en`, `otomatik`
+- `gorunum` (windows shown): `hafta` by default (weekly only); `hafta-model`, `hepsi` (every window, the 5-hour one too), `baglam` (context only)
+- The view is shared by all chats and remembered
+
+## Behaviour and limits
+
+- Never compacts a chat by itself; the Compact button runs Claude Code's own `/compact`
+- Percentages are shares used, not left
+- The forecast is an estimate from the recent pace
+- Calls no model, sends no telemetry; asks `api.anthropic.com/api/oauth/usage` at most every 2 minutes for all chats together
+- Other platforms are listed only when Kadran runs on the same computer (`127.0.0.1`)
+- Pictures in `docs/` are drawn by the band's own code with made-up figures; they are not screenshots
+
+## Files
+
+- [README.md](README.md): the full guide, English then Turkish
+- [AGENTS.md](AGENTS.md): code map, tests and rules for contributors
+- [UPDATE.md](UPDATE.md): how to update an installed copy
+- [CHANGELOG.md](CHANGELOG.md): what changed in each version
+- `.claude-plugin/plugin.json`: manifest, options
+- `hooks/register.tsx`: entry point; `hooks/dongu.ts` the one timer, `hooks/ayarlar.ts` settings, `hooks/ciz/` the drawing
+- `tests/`: run with `claude plugin test .`

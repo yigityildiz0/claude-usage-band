@@ -1,58 +1,71 @@
-# Tasarım notları
+# Kota Bandı Tasarım Notu (v0.14)
 
-Sürüm 0.12.1. Bandın neyi, hangi sırayla ve hangi genişlikte gösterdiğini; kodun nasıl bölündüğünü ve neden böyle olduğunu anlatır.
-Sıkıştırma kuralları README'nin [Otomatik sıkıştırma](../README.md#otomatik-sıkıştırma) bölümündedir.
+Bandın neyi, hangi sırayla ve hangi genişlikte gösterdiğini; kodun nasıl bölündüğünü ve neden böyle olduğunu anlatır.
+Sıkıştırma göstergesinin sözleri README'nin "Sıkıştırma" bölümündedir.
 
-## Üç yanıt
+## Bir bakışta
 
-Bant üç soruyu bir bakışta yanıtlamak için vardır. Ayrıntılı görünüm onları her pencere için bu sırayla verir. Kısa ve Şerit yalnız kişiyi ilk durduracak pencere için, sığdığı kadar verir; Kısa'da sıra değişir (tempo ve kalan başlıkta, sıfırlanma altında):
+Bant yorgun bir gözün bir bakışta anlayacağı kadar az şey söyler. Kota ve bağlam aynı parçalardan kurulu, eşit iki göstergedir:
 
-| Soru | Ayrıntılı | Kısa | Şerit |
-|---|---|---|---|
-| Ne kadar hakkım kaldı? | `%54 kaldı` | başlıkta `Haftalık %54 kaldı` | `%54 kaldı` |
-| Ne zaman yenileniyor? | `sıfırlama Çar 16:00 (3 g 7 sa)` | adın yanında `3g 7sa` | `3g 7sa sonra sıfırlanır` |
-| Bu hızla ne zaman biter? | `Dönem sonu ~%81 dolu` ya da `▲ Bitiş ~23:10` | başlık cümlesi | `bu hızla yeter` ya da `bu hızla ~23:10 biter` |
+| Parça | Kota | Bağlam |
+|---|---|---|
+| Simge ve ad | `◷ Hafta` | `◧ Bağlam` |
+| Çubuk (hep aynı uzunlukta) | düzeyinin renginde | Mesajlar, Araçlar, Diğer renkleriyle |
+| Çentik | bu hızla dönem sonu | Claude'un sıkıştırma noktası |
+| Yüzde | kullanılan | kullanılan |
+| Küçük sayı | `↻ 3g 7sa` yenilenmeye | `⤓ 298k` sıkıştırmaya |
 
-- **Çubuk ve büyük yüzde kullanılanı gösterir** (`%46 doldu`), tempo çentiği dolgunun ilerisindedir. Kalan, yazıyla ve bir kez söylenir;
-  aynı satırda iki farklı büyük yüzde olmaz.
-- **`▲` yalnız gerçek uyarıda çıkar** ve ilgili yanıtın yanında durur: limit dolmuşsa ya da erken bitiş sarı/kırmızı düzeydeyse. Bitişi
-  uzak, az kullanılmış bir pencere yeşildir ve işaret almaz.
-- **Bitiş saati yuvarlanır** (yakınsa 5 dk, uzaksa 15 dk ya da 1 saat): tahminin kesinliği o kadardır; ayrıca sayı her ölçümde oynayıp bandı yeniden çizdirmez.
-- **Model sayacı** (`Haftalık · Fable`) kendi satırıdır, genel başlığı etkilemez.
+- **Boşlukların tek ölçeği vardır** (`ortak.tsx` `space`): 5, 8, 13, 21, 34 px; her adım öncekinin altın oran katıdır. Birbirine ait olan yakın durur (simge ve adı 5, çubuk ve yüzdesi 8), aynı göstergenin parçaları 13, ayrı göstergeler en az 34. Satırda artan yer yalnız grupların arasına, eşit dağılır; göstergenin içinde boşluk kalmaz.
+- **Her düşüncenin tek simgesi vardır:** sıkıştırma nerede geçerse geçsin aynı simgedir (kalan yerde de, düğmede de).
+- **Söz yalnız gerekince çıkar.** Yolundaysa ek işaret yoktur, sayının rengi yeter; değilse `▲` ve kısa söz (`alertsOf`, en acili önde): kota bitecek ya da dolmuş, sıkıştırma yakın ya da sırada, veri eski, iki bant açık. Sözün tam hâli ayrıntılardadır.
+- **`▲` yalnız gerçek uyarıda çıkar.** Bitişi uzak, az kullanılmış ve tahmini kaba bir pencere işaret almaz.
+- **Bitiş saati yuvarlanır** (yakınsa 5 dk, uzaksa 15 dk ya da 1 saat): tahminin kesinliği o kadardır, sayı her ölçümde oynamaz. Kaba tahmin "gibi" ile söylenir. Saatin eki okunuşuna uyar (`trAt`).
+- **Model sayacı** kendi göstergesidir, genel durumu etkilemez; şeritte ve kutuda yer almaz.
 
-## Bağlam ve sıkıştırma eşiği
+## Bağlam ve sıkıştırma noktası
 
-- Bütün bağlam yüzdeleri **Claude'un sıkıştırma penceresinin** payıdır; Claude'un kendi çubuğuyla aynı sayı. Model penceresi daha büyükse ikisi de yazılır: `433k · model 1M` (dar yerde yalnız `433k`).
-- Bantta **tek eşik** yazar: kişi seçmediyse `Claude %92` (soluk), seçtiyse `%75`. Seçilen eşik masaüstü ve mobil uygulamada çubukta çentik olarak da görünür; terminalde çizilmez. `otoEsik` ayarlıysa (15-95) seçim yapılmamış sohbette o yüzde geçerlidir ve yalnız tur bitince sıkıştırır.
-- `−` bir alt 5'in katına iner, `+` Claude'unkine varınca ona uyar ve soluklaşır.
-- Son sıkıştırma tek satırdır: `Son sıkıştırma 09:00 (Claude) · 367k → 96k · alt ajanlarda 1 sıkıştırma`.
+- Bütün bağlam yüzdeleri **Claude'un sıkıştırma penceresinin** payıdır; Claude'un kendi çubuğuyla aynı sayı. Model penceresi daha büyükse ayrıntılarda ikisi de yazılır: `433k · model 1M`.
+- Bant kendiliğinden sıkıştırmaz; eşik Claude uygulamasının bağlam panelinden seçilir.
+- Motor eşiği bildiriyorsa "dolu" onun dediğidir: son %10'da sarı, önce yeşil. Bildirmiyorsa %50 sarı, %80 kırmızı; küçük sayı da boş yer olur.
 
 ## Görünümler
 
 ```
-Ayrıntılı ──[▾ Kısa]──▶ Kısa ──[─ Şerit]──▶ Şerit (tek satır)
-    ▲                     │                     │
-    └────[▴ Ayrıntılı]────┘                     │
-    └────────── tek tık / Enter: son açık görünüm
+          gösterge ya da ▾
+   Kısa ───────────────────▶ Ayrıntılı
+     ▲ ◀──────── ▴ ─────────── │
+     │                          │
+     ├── ─ ──▶ Şerit ◀── ─ ─────┤
+     └── ▫ ──▶ Kutu  ◀── ▫ ─────┘
+Şerit ve Kutu: tek tık / Enter son açık görünüme döner
 Kapalı: /kota kapat (ya da /kota); geri: /kota
 ```
 
-Durum zaman damgasıyla tutulur ve bütün sohbetlerde ortaktır. Eski `gizli` kaydı `serit` olarak okunur.
+Durum (`mode`, `last`) zaman damgasıyla ayar deposunda tutulur, bütün sohbetlerde ortaktır ve yeniden açılışta geri gelir. Eski `gizli` kaydı `serit` olarak okunur.
+
+## Üzerine gelme
+
+- Farenin altında hiçbir şey açılmaz (bilerek). Simgelerin karşılığı ayrıntılarda adıyla yazar; ekran okuyucu düğmenin `label` metnini okur.
+- Motor bandın çizimini bandın kenarında keser; bu yüzden açıklama yukarı taşmaz, bandın kendi satırında durur: göstergede çubuğun yerinde, düğmede düğmelerin solunda, şeritte ve kutuda boş yerde. Sığmıyorsa hiç çizilmez.
+- Tıklanacak bir şeyi örten açıklama tıklamayı kendisi alır, sonuç aynıdır.
+- Hiçbir bilgi yalnız açıklamada durmaz: ayrıntılarda sözcükle yazar, düğmeler orada adlarıyla durur.
+- Soru penceresinin üstü (`AskUserQuestion`) ayrı bir bileşendir; bant oraya hiçbir şey çizmez.
 
 ## Genişlik
 
-`innerWidth = max(20, bodyColumns)`. Masaüstünde yazı orantılı olduğundan bir karakter ortalama 0,8 hücre sayılır; terminalde 1 hücredir ve sağ üstteki `[-]` için 4 hücre ayrılır.
-Aşağıdaki sınırlar dilin gerçek metin uzunluğundan hesaplanır, sabit değildir.
+`innerWidth = max(20, bodyColumns)`. Masaüstünde yazı orantılı olduğundan bir karakter ortalama 0,8 hücre sayılır; terminalde 1 hücredir ve sağ üstteki `[-]` için 4 hücre ayrılır. Sınırlar metnin gerçek uzunluğundan hesaplanır.
 
 | Görünüm | Kural |
 |---|---|
-| **Ayrıntılı** | 84 hücreden itibaren limitler ve bağlam yan yana, altında alt alta. Üç yanıt tek satıra sığarsa tek satır; sığmazsa kalan ve sıfırlama birinci, tempo ikinci satır; çok darda her biri ayrı satır |
-| **Kısa** | Tek satır, iki satır ya da her öge ayrı satır; hangisi sığarsa. 28 hücrenin altında yüzdelerin anlamı üstte bir kez yazılır |
-| **Şerit** | Hiç alt satıra geçmez; en zengin metinden en kısaya doğru ilk sığan çizilir. Üç yanıt tam sığmıyorsa önce sıkıştırma eşiği, sonra sıradaki daha az önemli yanıt düşer: limit bitecekse bitiş saati, bitmeyecekse sıfırlanma kalır |
+| **Kısa** | Bütün parçalar en genişine göre yer alır, kalan yer çubuklara eşit bölünür. Çubuk 8 hücreden kısalırsa göstergeler alt alta, düğmeler yanda ikişerli iki sıra. Daha da darda önce küçük sayı, sonra ad düşer (birden çok pencere varsa `5s`, `Hf` kalır). Uyarı, çubuklara 14 hücre bırakıyorsa aynı satırda, yoksa üstte |
+| **Ayrıntılı** | 84 hücreden itibaren iki eşit sütun, altında alt alta. Birden çok pencerede kalan, adın yanına geçer |
+| **Şerit** | Hiç alt satıra geçmez: önce bağlamın sayısı, sonra yenilenme düşer |
+| **Kutu** | En çok iki gösterge: ilk bitecek pencere ve bağlam. Masaüstünde `BesidePrompt` alanında tek kutu (`yan.tsx`, `yan-kutu.tsx`), bandın satırı boş kalır |
 
-- Şeridin sağında bayat veri ya da çift bant uyarısı varsa metin, uyarıya yer kalacak kadar kısaltılır.
 - **Yükseklik:** `maxRows` yetmiyorsa önce diğer platformlar tek satıra katlanır, sonra Kısa görünüme düşülür; kişinin seçimi değişmez.
-- 34, 40, 60, 84, 100 ve 175 hücrede; üç görünüm, iki dil ve iki yüzeyde taşma ve kırpma olmadığı testle ölçülür (320, 480, 800 ve 1400 px dahil).
+- 34, 40, 60, 84, 100 ve 175 hücrede; dört görünüm, iki dil ve üç yüzeyde taşma ve kırpma olmadığı, 20-175 hücrede çubukların eşit olduğu testle ölçülür.
+
+**Yüzey farkı** (`Canvas.button`): masaüstünde düğme çizimli kart taşır; terminalde metin kutuları taşır ve solunda bir hücre ayırır; telefonda ve editörde kart yalnız adıyla çizildiğinden düğmeler metin taşır, göstergeler tıklanmaz (ayrıntılar düğmesinden açılır).
 
 ## Renk ve karşıtlık
 
@@ -60,6 +73,8 @@ Tema dosyası okunmaz. Yazılar Claude Code'un tema anahtarlarını kullanır; �
 
 | Kullanım | Değer | Koyu (`#262624`) | Açık (`#faf9f5`) |
 |---|---|---|---|
+| Simgeler (Svg) | `#858b99` | ≥ 3:1 | ≥ 3:1 |
+| Açıklama | `#f5f4ef`, `#4a4843` üstünde | ≥ 7:1 | ≥ 7:1 |
 | Yazı ve etiket | `text` | ≥ 11:1 | ≥ 11:1 |
 | İkincil yazı | `inactive` | tema | tema |
 | Durum yazısı ve işareti | `success` / `warning` / `error` | tema, ≥ 4,5:1 | tema, ≥ 4,5:1 |
@@ -78,9 +93,9 @@ Eskiden `register.tsx` 3034 satırlık tek parçaydı; şimdi yalnız kancaları
 | `hooks/dongu.ts` | Tek zamanlayıcı (5 sn) ve iş tablosu; açılış, bakım |
 | `hooks/okuma.ts`, `baglam.ts` | Sayıların okunması; bağlam ölçeği ve dökümü |
 | `hooks/limitler.ts`, `tempo.ts`, `tahmin.ts` | Limitler, kullanım hızı, bitiş tahmini ve metinleri |
-| `hooks/sikistirma.ts`, `esik.ts` | Tek eşik, soru, yedek; sohbet başına kayıt |
+| `hooks/sikistirma.ts` | Sıkıştır düğmesi ve duyulan her sıkıştırma |
 | `hooks/durum.ts` | Durum değerleri; okuma ve yazma yalnız buradan |
-| `hooks/ciz/` | Çizim: `tuval` (ne çizilecek), `ayrintili`, `kisa`, `serit`, `denetim`, `diger`, `ortak`, `parcalar` |
+| `hooks/ciz/` | Çizim: `tuval` (ne çizilecek), `gosterge` (göstergeler ve uyarılar), `kisa`, `ayrintili`, `serit` (şerit ve kutu), `denetim` (düğmeler), `diger`, `ikon`, `ortak`, `parcalar` |
 | `hooks/dil.ts` | Kullanıcıya görünen bütün metinler, Türkçe ve İngilizce |
 | `hooks/cetvel.ts`, `shared.ts`, `kalici.ts`, `kaynak.ts`, `sahip.ts` | Kadran köprüsü, tahmin dosyası, ayar deposu, bakım sınırları, çift kopya |
 

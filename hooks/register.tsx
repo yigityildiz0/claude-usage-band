@@ -3,10 +3,10 @@
 //   okuma.ts       one reading of everything, and whether it changed what is seen
 //   dongu.ts       the one timer, its jobs, the set-up of a session
 //   baglam.ts      the context, on the scale Claude compacts in
-//   sikistirma.ts  auto compact and every compaction heard
+//   sikistirma.ts  the Compact button and every compaction heard
 //   limitler.ts, tempo.ts, tahmin.ts   the plan's limits, the pace, the forecast
 //   ayarlar.ts     the language, the view, the older mod beside this one
-//   ciz/           the drawing: canvas, strip, short, detailed, other platforms
+//   ciz/           the drawing: canvas, gauges, strip and box, detailed, other platforms
 import type { EngineInterface, Register, SessionCompactResult } from 'claude-code'
 
 import { ensureLang, setLangPref, setMode } from './ayarlar'
@@ -14,13 +14,14 @@ import { within } from './cetvel'
 import { band } from './ciz/bant'
 import { MUTED } from './ciz/parcalar'
 import { canvasOf } from './ciz/tuval'
+import { CHIP, besideSeen, chip, chipPressed } from './ciz/yan'
 import { parseLangSetting, stringsOf } from './dil'
-import { debug, isShownNow, messageOf, proc, readIsOn, readUiLang, touch, updateIsOn } from './durum'
+import { debug, isShownNow, messageOf, proc, readIsOn, readUiLang, readView, touch, updateIsOn } from './durum'
 import { heal, readSwapped, start } from './dongu'
 import { set as keepSet } from './kalici'
 import { refresh } from './okuma'
 import { parseView } from './plan'
-import { compactionBegins, compactionEnds, parseAutoDefault, watchTurnEnd } from './sikistirma'
+import { compactionBegins, compactionEnds } from './sikistirma'
 import { forgetForecasts, noteTurnEnd, noteTurnStart } from './tempo'
 import type { Mode } from '../types'
 
@@ -39,6 +40,8 @@ const MODE_WORDS: Record<string, Mode> = {
   'şerit': 'serit',
   strip: 'serit',
   mini: 'serit',
+  kutu: 'kutu',
+  box: 'kutu',
   gizli: 'serit',
   gizle: 'serit',
   hide: 'serit',
@@ -56,7 +59,6 @@ async function showBand($: EngineInterface, isShown: boolean): Promise<void> {
 export const register: Register = (on, options) => {
   proc.langSetting = parseLangSetting(options?.dil) ?? 'tr'
   proc.bandView = parseView(options?.gorunum)
-  proc.autoDefault = parseAutoDefault(options?.otoEsik)
   forgetForecasts()
 
   on('session.start', async ($, e, next) => {
@@ -73,10 +75,7 @@ export const register: Register = (on, options) => {
   // engine starts the mod's state over with it
   on('session.load', async ($, e, next) => {
     const result = await next(e)
-    if (proc.isOwner && !('skip' in result)) {
-      proc.isResumed = e.id !== undefined
-      readSwapped($)
-    }
+    if (proc.isOwner && !('skip' in result)) readSwapped($)
     return result
   }).catch(($, e, next) => next(e))
 
@@ -110,11 +109,8 @@ export const register: Register = (on, options) => {
     await heal($)
     await refresh($)
     noteTurnEnd()
-    // the turn is over: auto compact may fire now, never mid-reply
     proc.isBusy = false
     proc.isWorking = false
-    // a turn the person interrupted is work in hand: nothing is started on its heels
-    if (!e.isAborted) await watchTurnEnd($)
     return result
   })
 
@@ -169,6 +165,8 @@ export const register: Register = (on, options) => {
     // a draw is a sign of life too: the timer is looked at, and set up where it never was
     await heal($)
     if (e.props.hasSurvey || !(await isShownNow($))) return next(e)
+    // the box stands beside the message box there (below), and this row is given up whole
+    if (e.surface === 'desktop' && proc.hasBeside && (await readView($)).mode === 'kutu') return next(e)
     const canvas = await canvasOf($, e)
     proc.isDrawnBlank = canvas === undefined
     if (canvas) return band($, canvas)
@@ -179,5 +177,21 @@ export const register: Register = (on, options) => {
         <Text color={MUTED} size="footnote" wrap="truncate-end">{stringsOf(await readUiLang($)).loading}</Text>
       </Box>
     )
+  })
+
+  // The desktop's box. The terminal keeps its own in the band's row: no frame is drawn round it there
+  on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
+    if (!proc.isOwner || e.surface !== 'desktop') return next(e)
+    besideSeen($)
+    if ((await readView($)).mode !== 'kutu' || !(await isShownNow($))) return next(e)
+    const canvas = await canvasOf($, e)
+    if (!canvas) return next(e)
+    return chip(canvas, $.ui.resolve(e).Client, e.props.maxColumns)
+  }).catch(($, e, next) => next(e))
+
+  on('ui.message', async ($, e, next) => {
+    if (e.element !== CHIP) return next(e)
+    await chipPressed($)
+    return {}
   })
 }

@@ -2,11 +2,11 @@ import { expect, mock, test as baseTest, type Engine } from 'claude-code/testing
 import type { On, SessionRateLimit, SessionUsage } from 'claude-code'
 
 import { enabledCopies, selfIdOf, winnerOf } from '../hooks/sahip'
-import { sameBasis } from '../hooks/esik'
+import { sameBasis } from '../hooks/baglam'
 import { isShown, parseView, readPlan } from '../hooks/plan'
-import { ewmaOf, fitOthers, leftShown, OTHER_LEAD, otherFull, poolModels, poolResetWindow, poolSlots, readSnapshot, reset as cetvelReset, usedShown, viewOf, type Other } from '../hooks/cetvel'
-import { formatLimitError, langFromLocale, parseLangSetting } from '../hooks/dil'
-import { dayTime, duration, forecast, headline, isEarly, markerOf, shortClock, shortHeadline } from '../hooks/tahmin'
+import { ewmaOf, fitOthers, leftShown, OTHER_LEAD, poolResetWindow, poolSlots, readSnapshot, reset as cetvelReset, usedShown, viewOf, type Other } from '../hooks/cetvel'
+import { formatLimitError, langFromLocale, parseLangSetting, trAt } from '../hooks/dil'
+import { dayTime, duration, forecast, headline, isEarly, markerOf, shortClock } from '../hooks/tahmin'
 
 // The band's default view is the weekly window only; the older tests are about every window, so they run in
 // the 'hepsi' view unless a test names its own `gorunum`. A test may take up to 45 s unless it names its own limit:
@@ -195,13 +195,11 @@ function world(on: On, rateLimits: SessionRateLimit[], o: Options = {}): World {
 }
 
 const MEASURE = { context: { window: 1_000_000, tokens: 158_000, percent: 16 }, rateLimits: [], changed: [] }
-// 0.11: a window's row answers in the order it is asked: what is left, when it resets, where the pace ends (it was the
-// pace, then the reset). Its texts, joined: "%54 kaldı·sıfırlama Çar 16:00 (3 g 7 sa)·Dönem sonu ~%81 dolu"
-const noteRe = (reset: string, pace: string) => new RegExp(`%\\d+ kaldı·?sıfırlama ${reset}·?${pace}$`)
-const OWN_5H = noteRe(`\\d\\d:\\d\\d \\(3${NB}sa${NB}2\\d${NB}dk\\)`, `Dönem sonu ~%\\d+ dolu${NB}\\(tahmini\\)`)
-const EWMA_5H = noteRe(`\\d\\d:\\d\\d \\(3${NB}sa${NB}24${NB}dk\\)`, '▲?Bitiş ~\\d\\d:\\d\\d')
-const OWN_WEEK = noteRe(`[^()]+ \\(3${NB}g${NB}7${NB}sa\\)`, 'Dönem sonu ~%81 dolu')
-const EWMA_WEEK = noteRe(`[^()]+ \\(3${NB}g${NB}[67]${NB}sa\\)`, '▲?Bitiş ~[^()]+')
+// the detailed view's last row of a window, its word and its value joined: "Bu hızla" + "yeter · dönem sonu ~%81"
+const OWN_5H = /^Bu hızlayeter · dönem sonu ~%\d+ \(tahmini\)$/
+const EWMA_5H = /^Bu hızla▲?\d\d:\d\d'[dt][ae] biter$/
+const OWN_WEEK = /^Bu hızlayeter · dönem sonu ~%81$/
+const EWMA_WEEK = /^Bu hızla▲?.+'[dt][ae] biter$/
 const ON_TRACK: SessionRateLimit[] = [
   { kind: 'five_hour', percentUsed: 8, resetsAt: iso(3 * HOUR + 24 * MIN) },
   { kind: 'seven_day', percentUsed: 46, resetsAt: iso(3 * 24 * HOUR + 7 * HOUR) },
@@ -217,62 +215,32 @@ test('the band speaks Turkish on every surface', async ($, on) => {
 
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ plugin: 'kota-bandi', surface, component: 'AbovePrompt', props: PROPS })
-    expect(await ui.find({ text: 'Kotan sıfırlanmaya kadar rahatça yeter' })).toBeDefined()
-    expect(await ui.find({ text: '%16 doldu' })).toBeDefined()
-    expect(await ui.find({ text: '· 809k boş' })).toBeDefined()
+    expect(await ui.find({ text: 'Kota bu hızla yeter' })).toBeDefined()
+    expect(await ui.find({ text: /^%16$/ })).toBeDefined()
+    expect(await ui.find({ text: 'Boş yer809k' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: 'Mesajlar' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: 'Araçlar' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: 'Diğer' })).toBeDefined()
-    expect(await ui.find({ text: '5 saat' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: '5 Saat' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /^Haftalık$/ })).toBeDefined()
-    expect(await ui.find({ text: '%8 doldu' })).toBeDefined()
-    expect(await ui.find({ text: '%46 doldu' })).toBeDefined()
+    expect(await ui.find({ text: /^%8$/ })).toBeDefined()
+    expect(await ui.find({ text: /^%46$/ })).toBeDefined()
     // the weekly window is past half way: a firm forecast; the 5 hour one is early: "tahmini"
     expect(await ui.find({ text: OWN_WEEK })).toBeDefined()
     expect(await ui.find({ text: OWN_5H })).toBeDefined()
+    expect(await ui.find({ text: new RegExp(`^Yenilenme\\d\\d:\\d\\d · 3sa${NB}2\\ddk$`) })).toBeDefined()
+    expect(await ui.find({ text: new RegExp(`^Yenilenme.+ · 3g${NB}7sa$`) })).toBeDefined()
     // no repetitive "Etkin doluluk" summary line in the detailed view
     expect(await ui.find({ text: /^Etkin doluluk/ })).toBeUndefined()
     expect(await ui.find({ text: /used|free of|On track|Weekly|resets in|Max|Plus|Pro\b/ })).toBeUndefined()
     expect(await ui.find({ type: 'Button', key: 'hide' })).toBeDefined()
     if (surface === 'desktop') {
       const alts = (await ui.findAll({ type: 'Svg' })).map(svg => String(svg.props.alt))
-      expect(alts.some(a => /^5 saat %8 doldu/.test(a))).toBe(true)
+      expect(alts.some(a => /^5 Saat %8 doldu/.test(a))).toBe(true)
       expect(alts.some(a => /^Bağlam %16 doldu/.test(a))).toBe(true)
     }
     await ui.unmount()
   }
-})
-
-test('the threshold steps by five and shows whole', async ($, on) => {
-  world(on, ON_TRACK)
-  await $.session.measure(MEASURE)
-
-  for (const surface of SURFACES) {
-    const ui = await $.ui.mount({ plugin: 'kota-bandi', surface, component: 'AbovePrompt', props: PROPS })
-    expect(await ui.find({ type: 'Input' })).toBeUndefined()
-    const before = Number((await ui.find({ type: 'Text', text: /^%\d+$/ }))?.text.slice(1))
-    await ui.press({ key: 'autoUp' })
-    expect(await ui.find({ type: 'Text', text: `%${before + 5}` })).toBeDefined()
-    await ui.press({ key: 'autoDown' })
-    await ui.press({ key: 'autoDown' })
-    expect(await ui.find({ type: 'Text', text: `%${before - 5}` })).toBeDefined()
-    await ui.press({ key: 'autoUp' })
-    await ui.unmount()
-  }
-})
-
-test('the stepper stops at its ends, and the default stays 75', async ($, on) => {
-  world(on, ON_TRACK)
-  await $.session.measure(MEASURE)
-
-  const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ type: 'Text', text: '%75' })).toBeDefined()
-  for (let i = 0; i < 20; i++) await ui.press({ key: 'autoUp' })
-  expect(await ui.find({ type: 'Text', text: '%95' })).toBeDefined()
-  for (let i = 0; i < 30; i++) await ui.press({ key: 'autoDown' })
-  expect(await ui.find({ type: 'Text', text: '%15' })).toBeDefined()
-  for (let i = 0; i < 12; i++) await ui.press({ key: 'autoUp' })
-  await ui.unmount()
 })
 
 test('a pace that runs out says when, in Turkish, short view too', async ($, on) => {
@@ -280,20 +248,21 @@ test('a pace that runs out says when, in Turkish, short view too', async ($, on)
   await $.session.measure(MEASURE)
 
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  // an hour into the window: the headline gives the estimated run-out time and says "tahmini"
-  expect(await ui.find({ text: /^Bu hızla 5 saatlik limit ~\d\d:\d\d civarı dolar \(tahmini\)/ })).toBeDefined()
+  // an hour into the window: the headline gives the estimated run-out time as an estimate ("gibi")
+  expect(await ui.find({ type: 'Text', text: /^5 saatlik kota \d\d:\d\d gibi biter$/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: '▲' })).toBeDefined()
-  // the hour it runs out, "tahmini", and the reset time + duration
-  expect(await ui.find({ text: noteRe(`\\d\\d:\\d\\d \\(4${NB}sa\\)`, `▲Bitiş ~\\d\\d:\\d\\d${NB}\\(tahmini\\)`) })).toBeDefined()
-  expect(await ui.find({ text: '%70 doldu' })).toBeDefined()
+  // the hour it runs out, and the reset time with how long until then
+  expect(await ui.find({ text: /^Bu hızla▲\d\d:\d\d gibi biter$/ })).toBeDefined()
+  expect(await ui.find({ text: /^Yenilenme\d\d:\d\d · 4sa$/ })).toBeDefined()
+  expect(await ui.find({ text: /^%70$/ })).toBeDefined()
   await ui.press({ key: 'collapse' })
   expect(await ui.find({ type: 'Text', text: '5 Saat' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /^Hafta$/ })).toBeDefined()
-  // short view uses the exact same remaining % semantics and explicit labels as detailed view
-  expect(await ui.find({ type: 'Text', text: '%70 doldu' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: '%16 doldu' })).toBeDefined()
+  // the short view says the same shares as the detailed one
+  expect(await ui.find({ type: 'Text', text: /^%70$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^%16$/ })).toBeDefined()
   expect(await ui.find({ type: 'Button', key: 'compact' })).toBeDefined()
-  expect(await ui.find({ type: 'Button', key: 'collapse' })).toMatchObject({ props: { label: '▴ Ayrıntılı' } })
+  expect(await ui.find({ type: 'Button', key: 'collapse' })).toMatchObject({ props: { label: 'Ayrıntıları aç' } })
   await ui.unmount()
 })
 
@@ -310,7 +279,7 @@ test('three modes: detailed, compact, strip, and back to the last open one', asy
     expect(await ui.find({ type: 'Button', key: 'show' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /^Haftalık$/ })).toBeUndefined()
     expect(await ui.find({ type: 'Button', key: 'compact' })).toBeUndefined()
-    expect(await ui.find({ type: 'Text', text: /Hf %46 doldu/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^%46$/ })).toBeDefined()
     expect(w.store.get('view')).toMatchObject({ mode: 'serit', last: 'detayli' })
     await ui.press({ key: 'show' })
     expect(await ui.find({ type: 'Text', text: /^Haftalık$/ })).toBeDefined()
@@ -338,9 +307,9 @@ test('the strip chip shows the tightest remaining limit and accessible summary',
   const show = await ui.find({ type: 'Button', key: 'show' })
   expect(show).toBeDefined()
   expect(show!.props.autoFocus).toBe(true)
-  expect(String(show!.props.label)).toBe('Kota bandını aç. Haftalık %46 doldu · 5 Saat %8 doldu · Bağlam %16 doldu')
-  expect(await ui.find({ type: 'Text', text: /Hf %46 doldu/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: 'Bağlam %16 doldu' })).toBeDefined()
+  expect(String(show!.props.label)).toBe('Kota bandını aç. 5 Saat %8 doldu · Haftalık %46 doldu · Bağlam %16 doldu')
+  expect(await ui.find({ type: 'Text', text: /^%46$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^%16$/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -376,15 +345,15 @@ test('▼ stays folded when the store is broken (regression)', async ($, on) => 
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ plugin: 'kota-bandi', surface, component: 'AbovePrompt', props: PROPS })
     await ui.press({ key: 'collapse' })
-    expect(await ui.find({ type: 'Button', key: 'collapse' })).toMatchObject({ props: { label: '▴ Ayrıntılı' } })
+    expect(await ui.find({ type: 'Button', key: 'collapse' })).toMatchObject({ props: { label: 'Ayrıntıları aç' } })
     // 0.4 opened it again within half a second; now it holds through every look
     await clock.advance(1_200)
     await clock.advance(10 * SEC)
-    expect(await ui.find({ type: 'Button', key: 'collapse' })).toMatchObject({ props: { label: '▴ Ayrıntılı' } })
+    expect(await ui.find({ type: 'Button', key: 'collapse' })).toMatchObject({ props: { label: 'Ayrıntıları aç' } })
     expect(await ui.find({ type: 'Text', text: /^Hafta$/ })).toBeDefined()
     await ui.press({ key: 'collapse' })
     await clock.advance(3 * SEC)
-    expect(await ui.find({ type: 'Button', key: 'collapse' })).toMatchObject({ props: { label: '▾ Kısa' } })
+    expect(await ui.find({ type: 'Button', key: 'collapse' })).toMatchObject({ props: { label: 'Kısa görünüme dön' } })
     await ui.unmount()
   }
   // what the store could not keep went to the band's own file
@@ -608,8 +577,7 @@ test('every width draws, in every mode, numbers whole', async ($, on) => {
     for (const bodyColumns of [20, 34, 46, 48, 60, 72, 77, 78, 84, 100, 160]) {
       const ui = await $.ui.mount({ plugin: 'kota-bandi', surface, component: 'AbovePrompt', props: { ...PROPS, bodyColumns } })
       expect(await ui.find({ type: 'Text', text: /^%70( doldu)?$/ })).toBeDefined()
-      expect(await ui.find({ type: 'Text', text: '%75' })).toBeDefined()
-      await ui.press({ key: 'collapse' })
+        await ui.press({ key: 'collapse' })
       expect(await ui.find({ type: 'Text', text: /^%70( doldu)?$/ })).toBeDefined()
       expect(await ui.find({ type: 'Text', text: /^%16( doldu)?$/ })).toBeDefined()
       await ui.press({ key: 'hide' })
@@ -622,12 +590,13 @@ test('every width draws, in every mode, numbers whole', async ($, on) => {
 })
 
 test('a short room shows the short band, the setting kept', async ($, on) => {
-  world(on, ON_TRACK)
+  const w = world(on, ON_TRACK)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, maxRows: 5 } })
   expect(await ui.find({ type: 'Text', text: /^Hafta$/ })).toBeDefined()
-  expect(await ui.find({ type: 'Button', key: 'collapse' })).toMatchObject({ props: { label: '▾ Kısa' } })
+  expect(await ui.find({ key: 'detailed' })).toBeUndefined()
+  expect(w.store.get('view')).toBeUndefined()
   await ui.unmount()
 })
 
@@ -640,12 +609,12 @@ test('both windows full: the headline waits for the later reset', async ($, on) 
 
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
   // 06:00Z is 09:00 in Istanbul: the weekly opens two days on, not in two hours
-  expect(await ui.find({ text: /^Limite ulaşıldı · açılış \S+ \d\d:\d\d$/ })).toBeDefined()
-  expect(await ui.find({ text: '%100 doldu' })).toBeDefined()
+  expect(await ui.find({ text: /^Haftalık kota doldu · \S+ \d\d:\d\d'[dt][ae] yenilenir$/ })).toBeDefined()
+  expect(await ui.find({ text: /^%100$/ })).toBeDefined()
   // the notes keep "gün saat" together with a no-break space (NB) so a wrap never splits them:
   // the 5h one opens today (time alone), the weekly one two days on (weekday + time)
-  expect(await ui.find({ text: /^Tükendi · açılış \d\d:\d\d \(2\u00a0sa\)$/ })).toBeDefined()
-  expect(await ui.find({ text: /^Tükendi · açılış \S+\u00a0\d\d:\d\d \(2\u00a0g\)$/ })).toBeDefined()
+  expect(await ui.find({ text: /^\d\d:\d\d · 2sa$/ })).toBeDefined()
+  expect(await ui.find({ text: /^\S+\u00a0\d\d:\d\d · 2g$/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -657,10 +626,10 @@ test('99.6% is not shown as full', async ($, on) => {
   await $.session.measure(MEASURE)
 
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ type: 'Text', text: /^%99 doldu$/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /^%100 doldu$/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /^%99$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^%100$/ })).toBeUndefined()
   await ui.press({ key: 'collapse' })
-  expect(await ui.find({ type: 'Text', text: /^%99 doldu$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^%99$/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /^tükendi$/ })).toBeUndefined()
   await ui.unmount()
 })
@@ -682,24 +651,6 @@ test('an early run-out toasts once, on enough data', async ($, on) => {
   expect(w.toasts.some(t => t.startsWith('Erken bitiş uyarısı: bu hızla 5 saatlik'))).toBe(false)
 })
 
-test('auto compact that leaves the context past the % holds instead of looping', async ($, on) => {
-  const w = world(on, ON_TRACK)
-  // a typed /compact is refused: the session's own compaction runs
-  on('command.run', () => ({ deny: 'meşgul' }) as never)
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  // at 15%, below the context's 16%: the band asks first, and "Şimdi" starts it
-  for (let i = 0; i < 13; i++) await ui.press({ key: 'autoDown' })
-  expect(await ui.find({ type: 'Text', text: 'Bağlam zaten %16, eşik olan %15 aşıldı. Otomatik sıkıştırma:' })).toBeDefined()
-  await ui.press({ key: 'askNow' })
-  await ui.unmount()
-  await w.clock.advance(30 * SEC)
-  expect(w.toasts.filter(t => /^Sıkıştırmadan sonra bağlam hâlâ %16/.test(t))).toHaveLength(1)
-  // the kit's compaction always completes; the six-try hold after a refusal is the same `stuck`
-  await w.clock.advance(3 * MIN)
-  expect(w.toasts.filter(t => /otomatik sıkıştırılıyor|hâlâ/.test(t))).toHaveLength(1)
-})
-
 test("Cetvel's reading with one window never blanks the other", async ($, on) => {
   const cetvel = service(200)
   const w = world(on, [], {
@@ -712,87 +663,15 @@ test("Cetvel's reading with one window never blanks the other", async ($, on) =>
 
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
   // the 5 hour figure is Cetvel's (newer); the weekly one still the stored one, not 0
-  expect(await ui.find({ type: 'Text', text: /^%8 doldu$/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /^%46 doldu$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^%8$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^%46$/ })).toBeDefined()
   await ui.unmount()
 })
-
-// the threshold set to 15, under the context's 16%: the band asks, and "Şimdi" answers
-async function compactNowFromAsk($: Engine): Promise<void> {
-  const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  for (let i = 0; i < 13; i++) await ui.press({ key: 'autoDown' })
-  await ui.press({ key: 'askNow' })
-  await ui.unmount()
-}
 
 const turnEnd = (turnId: string, agentId?: string) =>
   ({ answer: '', durationMs: 1, isAborted: false, turnId, reason: 'answer', ...(agentId ? { agentId } : {}) }) as never
 
-test('a subagent ending never lets auto compact run inside the main turn', async ($, on) => {
-  const w = world(on, ON_TRACK)
-  on('command.run', () => ({ deny: 'meşgul' }) as never)
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await w.clock.advance(5 * SEC)
-  await $.turn.start({ text: 'iş', turnId: 'ana' })
-  // asked mid-reply: put off, not tried against the running turn
-  await compactNowFromAsk($)
-  await $.turn.start({ text: 'alt iş', turnId: 'alt', agentId: 'ajan-1' })
-  await w.clock.advance(4 * SEC)
-  await $.turn.complete(turnEnd('alt', 'ajan-1'))
-  await w.clock.advance(20 * SEC)
-  expect(w.toasts.filter(t => /otomatik sıkıştırılıyor|hâlâ|denemede/.test(t))).toHaveLength(0)
-  // the main turn's end: now it runs, once
-  await $.turn.complete(turnEnd('ana'))
-  await w.clock.advance(10 * SEC)
-  expect(w.toasts.filter(t => /otomatik sıkıştırılıyor/.test(t))).toHaveLength(1)
-  expect(w.toasts.filter(t => /^Sıkıştırmadan sonra bağlam hâlâ %16/.test(t))).toHaveLength(1)
-})
-
-test('one refusal of the direct compaction does not settle on typing /compact', async ($, on) => {
-  let direct = 0
-  const w = world(on, ON_TRACK)
-  on('command.run', () => { throw new Error('tur bitiyor') })
-  on('session.compact', () => {
-    direct += 1
-    if (direct === 1) throw new Error('yanıt sürüyor')
-    return { messages: [{ role: 'user', text: 'özet', toolUses: [] }] } as never
-  })
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await compactNowFromAsk($)
-  await w.clock.advance(30 * SEC)
-  // direct (refused), typed (refused), direct again: started
-  expect(direct).toBe(2)
-  expect(w.toasts.some(t => /denemede başlatılamadı/.test(t))).toBe(false)
-  expect(w.toasts.filter(t => /^Sıkıştırmadan sonra bağlam hâlâ %16/.test(t))).toHaveLength(1)
-})
-
-test('a reading that fails after a compaction never starts a second one', async ($, on) => {
-  let compactions = 0
-  let isFailing = false
-  const w = world(on, ON_TRACK, {
-    failUsage: () => {
-      if (!isFailing) return false
-      isFailing = false
-      return true
-    },
-  })
-  on('command.run', () => {
-    compactions += 1
-    return { text: '' } as never
-  })
-  on('session.compact', () => {
-    compactions += 1
-    isFailing = true
-    return { messages: [{ role: 'user', text: 'özet', toolUses: [] }] } as never
-  })
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await compactNowFromAsk($)
-  await w.clock.advance(30 * SEC)
-  expect(compactions).toBe(1)
-  expect(w.toasts.some(t => /denemede başlatılamadı/.test(t))).toBe(false)
-})
-
-// --- auto compact repair: the engine first, holds that lapse, no second compaction on a stale % ---
+// --- where Claude compacts by itself: the band only says it ---
 
 const SHARED_DIR = `${CONFIG}/plugins/data/claude-auto-compact`
 const summary = () => ({ messages: [{ role: 'user', text: 'özet', toolUses: [] }] }) as never
@@ -811,116 +690,15 @@ function usageAt(percent: number | undefined, extra: Record<string, unknown> = {
   }
 }
 
-test("the engine compacting first (its threshold at or under the %): the band neither asks nor fires, and shows the engine's", async ($, on) => {
-  let compactions = 0
-  const w = world(on, ON_TRACK, { usageFn: () => usageAt(40, { autoCompactThreshold: 367_000, isAutoCompactEnabled: true }) })
-  on('command.run', () => {
-    compactions += 1
-    return { text: '' } as never
-  })
-  on('session.compact', () => {
-    compactions += 1
-    return summary()
-  })
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await w.clock.advance(5 * SEC)
-  const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  // nobody chose a %: the band follows Claude's, 367k of 1M (36.7%), as the one number; + has nowhere to go
-  expect((await ui.find({ type: 'Button', key: 'autoUp' }))!.props.dimColor).toBe(true)
-  await ui.press({ key: 'autoUp' })
-  expect(await ui.find({ type: 'Text', text: /^%(75|40)$/ })).toBeUndefined()
-  expect(await ui.find({ type: 'Button', key: 'askNow' })).toBeUndefined()
-  expect(await ui.find({ type: 'Text', text: 'Claude %37' })).toBeDefined()
-  await $.turn.start({ text: 'iş', turnId: 't1' })
-  await $.turn.complete(turnEnd('t1'))
-  await w.clock.advance(30 * SEC)
-  expect(compactions).toBe(0)
-  expect(w.toasts.some(t => /otomatik sıkıştırılıyor/.test(t))).toBe(false)
-  // the strip says the engine's too
-  await ui.press({ key: 'hide' })
-  expect(await ui.find({ text: /Oto Claude %37/ })).toBeDefined()
-  await ui.press({ key: 'show' })
-  // one press down is a % of the person's own, under Claude's: the band comes first, and asks (the context is past it)
-  await ui.press({ key: 'autoDown' })
-  expect(await ui.find({ type: 'Button', key: 'askNow' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: '%35' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: 'Claude %37' })).toBeUndefined()
-  // back up past Claude's: following it again
-  await ui.press({ key: 'autoUp' })
-  expect(await ui.find({ type: 'Text', text: 'Claude %37' })).toBeDefined()
-  expect(await ui.find({ type: 'Button', key: 'askNow' })).toBeUndefined()
-  await ui.unmount()
-})
-
-test("the engine's backup: 10 points past Claude's threshold with no compaction, the band compacts once at a turn's end", async ($, on) => {
-  let compactions = 0
-  let percent = 55
-  const w = world(on, ON_TRACK, { usageFn: () => usageAt(percent, { autoCompactThreshold: 367_000, isAutoCompactEnabled: true }) })
-  on('command.run', () => {
-    compactions += 1
-    return { text: '' } as never
-  })
-  on('session.compact', () => {
-    compactions += 1
-    return summary()
-  })
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  // Claude's 37 comes first, the context (55) is past it: shown in the warning colour
-  const label = await ui.find({ type: 'Text', text: 'Claude %37' })
-  expect(label).toBeDefined()
-  expect(label!.props.color).toBe('warning')
-  // a lower % may still be chosen; a higher one would never come first
-  expect((await ui.find({ type: 'Button', key: 'autoDown' }))!.props.dimColor).toBe(false)
-  expect((await ui.find({ type: 'Button', key: 'autoUp' }))!.props.dimColor).toBe(true)
-  // idle refreshes never take over: only a turn's end, where the engine had its chance
-  await w.clock.advance(30 * SEC)
-  expect(compactions).toBe(0)
-  expect(await ui.find({ type: 'Button', key: 'askNow' })).toBeUndefined()
-  await $.turn.start({ text: 'iş', turnId: 't1' })
-  await $.turn.complete(turnEnd('t1'))
-  await w.clock.advance(30 * SEC)
-  expect(compactions).toBe(1)
-  expect(w.toasts.filter(t => /Claude gecikti \(eşiği %37, bağlam %55\)/.test(t))).toHaveLength(1)
-  // still past it after compacting (the reading did not move): held, not repeated on the next turn
-  await $.turn.start({ text: 'iş', turnId: 't2' })
-  await $.turn.complete(turnEnd('t2'))
-  await w.clock.advance(30 * SEC)
-  expect(compactions).toBe(1)
-  // below the backup point (37 + 10) the band waits on the engine again
-  percent = 45
-  await w.clock.advance(6 * MIN)
-  await $.turn.start({ text: 'iş', turnId: 't3' })
-  await $.turn.complete(turnEnd('t3'))
-  await w.clock.advance(30 * SEC)
-  expect(compactions).toBe(1)
-  await ui.unmount()
-})
-
-test('CLAUDE_AUTOCOMPACT_PCT_OVERRIDE lowers the engine threshold the band shows and backs up', async ($, on) => {
-  let compactions = 0
-  // 50% of (367k + 33k − 20k) = 190k of 1M: Claude at 19, the backup at 29; the context at 30 is past it
-  const w = world(on, ON_TRACK, {
+test('CLAUDE_AUTOCOMPACT_PCT_OVERRIDE lowers the threshold the band says', async ($, on) => {
+  // 50% of (367k + 33k − 20k) = 190k; the context at 300k is past it
+  world(on, ON_TRACK, {
     env: { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '50' },
     usageFn: () => usageAt(30, { autoCompactThreshold: 367_000, isAutoCompactEnabled: true }),
   })
-  on('session.compact', () => {
-    compactions += 1
-    return summary()
-  })
-  on('command.run', () => {
-    compactions += 1
-    return { text: '' } as never
-  })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ type: 'Text', text: 'Claude %19' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: 'Claude %37' })).toBeUndefined()
-  await $.turn.start({ text: 'iş', turnId: 't1' })
-  await $.turn.complete(turnEnd('t1'))
-  await w.clock.advance(30 * SEC)
-  expect(compactions).toBe(1)
-  expect(w.toasts.some(t => /Claude gecikti \(eşiği %19, bağlam %30\)/.test(t))).toBe(true)
+  expect(await ui.find({ type: 'Text', text: '190k aşıldı · sıradaki yanıtta' })).toBeDefined()
   await ui.unmount()
 })
 
@@ -932,125 +710,29 @@ for (const bad of ['0', '150', 'abc', '']) {
     })
     await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
     const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-    const label = await ui.find({ type: 'Text', text: 'Claude %37' })
+    const label = await ui.find({ type: 'Text', text: '367k · 67k yer var' })
     expect(label).toBeDefined()
-    // the context (30) is under Claude's 37: muted, not the warning colour
+    // the context (300k) is well under 367k: muted, not the warning colour
     expect(label!.props.color).toBe('inactive')
     await ui.unmount()
   })
 }
 
-test('the English band says "Claude X%" for the engine threshold and the backup toast', { options: { dil: 'en' } }, async ($, on) => {
-  const w = world(on, ON_TRACK, { usageFn: () => usageAt(55, { autoCompactThreshold: 367_000, isAutoCompactEnabled: true }) })
-  on('session.compact', () => summary())
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ type: 'Text', text: 'Claude 37%' })).toBeDefined()
-  await $.turn.start({ text: 'work', turnId: 't1' })
-  await $.turn.complete(turnEnd('t1'))
-  await w.clock.advance(30 * SEC)
-  expect(w.toasts.some(t => /Claude is late \(its threshold 37%, context 55%\)/.test(t))).toBe(true)
-  await ui.unmount()
-})
-
-test('an ask left unanswered lapses after a minute and counts as "now"', async ($, on) => {
-  const w = world(on, ON_TRACK)
-  on('command.run', () => ({ deny: 'meşgul' }) as never)
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  for (let i = 0; i < 13; i++) await ui.press({ key: 'autoDown' })
-  expect(await ui.find({ type: 'Button', key: 'askNow' })).toBeDefined()
-  await w.clock.advance(30 * SEC)
-  expect(await ui.find({ type: 'Button', key: 'askNow' })).toBeDefined()
-  expect(w.toasts.some(t => /otomatik sıkıştırılıyor/.test(t))).toBe(false)
-  await w.clock.advance(40 * SEC)
-  expect(await ui.find({ type: 'Button', key: 'askNow' })).toBeUndefined()
-  expect(w.toasts.filter(t => /otomatik sıkıştırılıyor/.test(t))).toHaveLength(1)
-  await ui.unmount()
-})
-
-test('a chosen "after my next compact" is lifted by the context dropping below the %; past it again, it fires', async ($, on) => {
-  let percent = 16
-  const w = world(on, ON_TRACK, { usageFn: () => usageAt(percent) })
-  on('command.run', () => ({ deny: 'meşgul' }) as never)
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  for (let i = 0; i < 13; i++) await ui.press({ key: 'autoDown' })
-  await ui.press({ key: 'askNext' })
-  await w.clock.advance(2 * MIN)
-  expect(w.toasts.some(t => /otomatik sıkıştırılıyor/.test(t))).toBe(false)
-  // (2 minutes idle: read every 10 s)
-  percent = 10
-  await w.clock.advance(11 * SEC)
-  percent = 16
-  await w.clock.advance(11 * SEC)
-  expect(w.toasts.filter(t => /otomatik sıkıştırılıyor/.test(t))).toHaveLength(1)
-  await ui.unmount()
-})
-
-test('stuck after a compaction that left the context past the %: a turn ending 5 minutes on tries again, an idle chat never', async ($, on) => {
-  const w = world(on, ON_TRACK)
-  on('command.run', () => ({ deny: 'meşgul' }) as never)
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await compactNowFromAsk($)
-  await w.clock.advance(30 * SEC)
-  expect(w.toasts.filter(t => /^Sıkıştırmadan sonra bağlam hâlâ %16/.test(t))).toHaveLength(1)
-  // a turn ending within the 5 minutes: still held
-  await $.turn.start({ text: 'iş', turnId: 't1' })
-  await $.turn.complete(turnEnd('t1'))
-  await w.clock.advance(10 * SEC)
-  expect(w.toasts.filter(t => /otomatik sıkıştırılıyor|hâlâ/.test(t))).toHaveLength(1)
-  // idle long past them: never again on its own
-  await w.clock.advance(6 * MIN)
-  expect(w.toasts.filter(t => /otomatik sıkıştırılıyor|hâlâ/.test(t))).toHaveLength(1)
-  // the next turn's end: tried again, once
-  await $.turn.start({ text: 'iş', turnId: 't2' })
-  await $.turn.complete(turnEnd('t2'))
-  await w.clock.advance(10 * SEC)
-  expect(w.toasts.filter(t => /otomatik sıkıştırılıyor/.test(t))).toHaveLength(1)
-  expect(w.toasts.filter(t => /^Sıkıştırmadan sonra bağlam hâlâ %16/.test(t))).toHaveLength(2)
-})
-
-test('the band is the only one compacting: with no piksel-ofis and with its old records alike, it reads and writes none of them', async ($, on) => {
+test("the old per-chat records of the shared folder are neither read nor written", async ($, on) => {
   // what 0.10 and the office kept for this chat: a switched-off setting, newer than anything, and the office's beat
   const old = { [`${SHARED_DIR}/sohbet-1.json`]: JSON.stringify({ isOn: false, at: 20, t: NOW + HOUR }), [`${SHARED_DIR}/piksel-ofis.sohbet-1.alive`]: String(NOW) }
   const w = world(on, ON_TRACK, { files: { ...old } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await w.clock.advance(20 * SEC)
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  // on, at its own default: the old record is not taken for a choice made here
-  expect(await ui.find({ type: 'Text', text: '%75' })).toBeDefined()
-  await ui.press({ key: 'autoDown' })
+  expect(await ui.find({ type: 'Button', key: 'compact' })).toBeDefined()
   await ui.unmount()
   // past the daily sweep too (30 to 60 s after the opening): it leaves its own mark, and what is not old
   await w.clock.advance(70 * SEC)
   for (const [path, text] of Object.entries(old)) expect(w.files[path]).toBe(text)
   // the forecast and that mark are all the band leaves in the folder
   expect(Object.keys(w.files).filter(p => p.includes('/claude-auto-compact/') && !(p in old)).map(p => p.split('/').pop()).sort()).toEqual(['.temizlik.json', 'kota-tahmin.json'])
-  expect(w.store.get('autoCompact:sohbet-1')).toMatchObject({ isOn: true, at: 70, kaynak: 'elle' })
-})
-
-test("after a compaction no second one before the next reply's % and 3 minutes, whatever a reading in between says", async ($, on) => {
-  let compactions = 0
-  let isBlank = false
-  const w = world(on, ON_TRACK, { usageFn: () => (isBlank ? usageAt(undefined) : usageAt(16)) })
-  on('command.run', () => ({ deny: 'meşgul' }) as never)
-  on('session.compact', () => {
-    compactions += 1
-    isBlank = true
-    return summary()
-  })
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await compactNowFromAsk($)
-  // no reply since: the estimate (159k of 1M, past the 15%) never fires a second one
-  await w.clock.advance(2 * MIN)
-  expect(compactions).toBe(1)
-  // a reply comes, still past the %: held until 3 minutes have gone
-  isBlank = false
-  await w.clock.advance(30 * SEC)
-  expect(compactions).toBe(1)
-  await w.clock.advance(90 * SEC)
-  expect(compactions).toBe(2)
+  expect(w.store.has('autoCompact:sohbet-1')).toBe(false)
 })
 
 test("with a compaction window smaller than the model's, every % is a share of that one, as Claude's own bar reads", async ($, on) => {
@@ -1064,8 +746,8 @@ test("with a compaction window smaller than the model's, every % is a share of t
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await w.clock.advance(5 * SEC)
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ type: 'Text', text: '%40 doldu' })).toBeDefined()
-  expect(await ui.find({ text: '%16 doldu' })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /^%40$/ })).toBeDefined()
+  expect(await ui.find({ text: /^%16$/ })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -1079,11 +761,11 @@ test("a smaller compaction window: named with the model's own beside it, Claude'
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ type: 'Text', text: '%73 doldu' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^%73$/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: '433k · model 1M' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: 'Claude %92' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '400k · 83k yer var' })).toBeDefined()
   await ui.press({ key: 'collapse' })
-  expect(await ui.find({ type: 'Text', text: '433k' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^83k$/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -1111,10 +793,10 @@ test("a weekly reset on today's weekday reads as next week", async ($, on) => {
   await $.session.measure(MEASURE)
 
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ text: 'Kotan sıfırlanmaya kadar rahatça yeter' })).toBeDefined()
+  expect(await ui.find({ text: 'Kota bu hızla yeter' })).toBeDefined()
   // same weekday 7 days ahead shows date + time, never bare time as if today
   // (the note holds date and time together with no-break spaces)
-  expect(await ui.find({ text: /sıfırlama 11\u00a0Eki\u00a0\d\d:\d\d/ })).toBeDefined()
+  expect(await ui.find({ text: /^Yenilenme11\u00a0Eki\u00a0\d\d:\d\d/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -1214,54 +896,39 @@ test('the Compact button says so in Turkish when /compact is refused', async ($,
   expect(w.toasts.some(t => /busy/.test(t))).toBe(false)
 })
 
-test('short mode stacks below 60, uses two rows 60-88, and opens one row at 89+ with explicit labels', async ($, on) => {
-  const LONG_TR: SessionRateLimit[] = [
-    { kind: 'five_hour', percentUsed: 70, resetsAt: iso(4 * HOUR + 59 * MIN) },
-    { kind: 'seven_day', percentUsed: 46, resetsAt: iso(6 * 24 * HOUR + 23 * HOUR) },
-  ]
-  world(on, LONG_TR)
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+/** The gauges' bars in cells: an Svg's own width, or a terminal run's length. */
+async function barsOf(ui: { findAll: (q: unknown) => Promise<{ text: string; props: Record<string, unknown>; children?: unknown[] }[]> }, surface: string): Promise<number[]> {
+  if (surface !== 'terminal') return (await ui.findAll({ type: 'Svg' })).map(x => /width="(\d+)" height="10"/.exec(String(x.props.source))).filter(m => m !== null).map(m => Number(m![1]) / 8)
+  return (await ui.findAll({ type: 'Box' })).filter(b => typeof b.props.width === 'number' && /^[━─┄┃]+$/.test(b.text)).map(b => b.text.length)
+}
 
-  const first = await $.ui.mount({ plugin: 'kota-bandi', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, bodyColumns: 72 } })
-  await first.press({ key: 'collapse' })
-  await first.unmount()
-
-  for (const cols of [60, 72, 78, 85, 88]) {
-    const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, bodyColumns: cols } })
-    expect(await ui.find({ key: 'shortTwoRow' })).toBeDefined()
-    expect(await ui.find({ key: 'shortOneRow' })).toBeUndefined()
-    expect(await ui.find({ type: 'Text', text: '4sa 59dk' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: '6g 23sa' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: '%70 doldu' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: '%16 doldu' })).toBeDefined()
-    await ui.unmount()
-  }
-
-  const termOneTiny = await $.ui.mount({ plugin: 'kota-bandi', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, bodyColumns: 89 } })
-  expect(await termOneTiny.find({ key: 'shortOneRow' })).toBeDefined()
-  expect(await termOneTiny.find({ type: 'Text', text: '%70 doldu' })).toBeDefined()
-  await termOneTiny.unmount()
-
-  const termOneFull = await $.ui.mount({ plugin: 'kota-bandi', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, bodyColumns: 96 } })
-  expect(await termOneFull.find({ key: 'shortOneRow' })).toBeDefined()
-  expect(await termOneFull.find({ type: 'Text', text: '5 Saat' })).toBeDefined()
-  expect(await termOneFull.find({ type: 'Text', text: '4sa 59dk' })).toBeDefined()
-  expect(await termOneFull.find({ type: 'Text', text: '6g 23sa' })).toBeDefined()
-  await termOneFull.unmount()
-
-  const termStack = await $.ui.mount({ plugin: 'kota-bandi', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, bodyColumns: 58 } })
-  expect(await termStack.find({ key: 'shortStack' })).toBeDefined()
-  expect(await termStack.find({ type: 'Text', text: '%70 doldu' })).toBeDefined()
-  await termStack.unmount()
-
-  const deskTwo = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: { ...PROPS, bodyColumns: 85 } })
-  expect(await deskTwo.find({ key: 'shortTwoRow' })).toBeDefined()
-  await deskTwo.unmount()
-
-  const deskOne = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: { ...PROPS, bodyColumns: 96 } })
-  expect(await deskOne.find({ key: 'shortOneRow' })).toBeDefined()
-  await deskOne.unmount()
-})
+for (const [gorunum, count] of [['hafta', 2], ['hepsi', 3]] as const) {
+  test(`short view, ${count} gauges: every bar of one length at every width, on one row where it fits, else stacked; the controls always there`, { options: { gorunum } }, async ($, on) => {
+    world(on, [], {
+      usageFn: () => ({
+        ...usageAt(20, { autoCompactThreshold: 967_000, isAutoCompactEnabled: true }),
+        rateLimits: [{ kind: 'five_hour', percentUsed: 70, resetsAt: iso(4 * HOUR + 59 * MIN) }, { kind: 'seven_day', percentUsed: 46, resetsAt: iso(6 * 24 * HOUR + 23 * HOUR) }],
+      }),
+    })
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    await $.command.run({ command: 'kota', args: 'kısa' } as never)
+    for (const surface of [...SURFACES, 'mobile'] as const) {
+      for (const bodyColumns of [20, 34, 44, 60, 70, 84, 100, 130, 150, 175]) {
+        const at = `${surface} ${bodyColumns}`
+        const ui = await $.ui.mount({ plugin: 'kota-bandi', surface, component: 'AbovePrompt', props: { ...PROPS, bodyColumns } })
+        const bars = await barsOf(ui as never, surface)
+        expect(bars.length, at).toBe(count)
+        expect(new Set(bars).size, at).toBe(1)
+        expect(bars[0]!, at).toBeGreaterThanOrEqual(4)
+        for (const key of ['compact', 'collapse', 'hide', 'box']) expect(await ui.find({ type: 'Button', key }), at).toBeDefined()
+        // (between the two the longest of the numbers decides)
+        if (bodyColumns >= (count === 2 ? 100 : 150)) expect(await ui.find({ key: 'shortRow' }), at).toBeDefined()
+        if (bodyColumns <= (count === 2 ? 60 : 84)) expect(await ui.find({ key: 'shortStack' }), at).toBeDefined()
+        await ui.unmount()
+      }
+    }
+  })
+}
 
 test('detailed layout splits from 84 inner columns and compacts below it', async ($, on) => {
   world(on, ON_TRACK)
@@ -1292,7 +959,6 @@ test('mobile surface draws Svg bars and single-line strip cleanly across widths'
     const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'mobile', component: 'AbovePrompt', props: { ...PROPS, bodyColumns } })
     expect((await ui.findAll({ type: 'Svg' })).length).toBeGreaterThan(0)
     expect(await ui.find({ type: 'Text', text: /^%70( doldu)?$/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: '%75' })).toBeDefined()
     await ui.press({ key: 'collapse' })
     expect(await ui.find({ type: 'Text', text: /^%16( doldu)?$/ })).toBeDefined()
     await ui.press({ key: 'hide' })
@@ -1310,88 +976,15 @@ test('near-full terminal bar with pace tick stays within its cell budget', async
   world(on, [{ kind: 'five_hour', percentUsed: 99, resetsAt: iso(3 * HOUR) }])
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
-  // bodyColumns = 100 -> split on terminal: column = 48 -> claudeCells = 48 - 21 = 27
+  // bodyColumns = 100 -> split on terminal: column = 48 -> the bar is the column
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ type: 'Text', text: '━'.repeat(27) })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '━'.repeat(48) })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: '┃' })).toBeUndefined()
   await ui.unmount()
 })
 
-// --- the one pass raising old auto compact defaults (esik.ts) ---
-
-
-// 0.11: a % nobody chose is not kept as a % any more. The band follows Claude's threshold (or stands at 75 where Claude
-// names none), so an old default needs no pass moving it; a % a person chose is kept, on the scale it is shown in.
-const openAt = async ($: Engine, on: On, record: unknown, breakdown: Record<string, unknown> = {}, percent = 10) => {
-  const w = world(on, ON_TRACK, { entries: { esikGecisi: 2, ...(record ? { 'autoCompact:sohbet-1': record } : {}) }, usageFn: () => usageAt(percent, breakdown) })
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  const at = (await ui.findAll({ type: 'Text', text: /^(Claude )?%\d+$/ })).map(x => x.text)
-  await ui.unmount()
-  return { w, at }
-}
 const TALK = [{ role: 'user', text: 'iş', toolUses: [] }]
 const CLAUDE_AT_92 = { rawMaxTokens: 433_000, autoCompactThreshold: 400_000, isAutoCompactEnabled: true }
-
-for (const at of [40, 80, 75]) {
-  test(`a kept default (${at}) is no choice: 75 where Claude names no threshold`, async ($, on) => {
-    const seen = await openAt($, on, { isOn: true, at, kaynak: 'varsayılan' })
-    expect(seen.at).toEqual(['%75'])
-    // read as it is: nothing is rewritten for it
-    expect(seen.w.store.get('autoCompact:sohbet-1')).toEqual({ isOn: true, at, kaynak: 'varsayılan' })
-  })
-}
-
-test('a kept default follows Claude where Claude names its threshold', async ($, on) => {
-  expect((await openAt($, on, { isOn: true, at: 75, kaynak: 'varsayılan' }, CLAUDE_AT_92)).at).toEqual(['Claude %92'])
-})
-
-for (const [name, record] of [
-  ['set by hand', { isOn: true, at: 60, kaynak: 'elle' }],
-  ['kept before who set it was (only a press wrote it)', { isOn: true, at: 60 }],
-] as const) {
-  test(`a % ${name} is kept`, async ($, on) => {
-    expect((await openAt($, on, record)).at).toEqual(['%60'])
-  })
-}
-
-test("a % set by hand before 0.11 was a share of the model's window: the same tokens on the new scale, once", async ($, on) => {
-  // 30% of 1M is 300k: 69% of the 433k Claude compacts in
-  const { w, at } = await openAt($, on, { isOn: true, at: 30, kaynak: 'elle' }, CLAUDE_AT_92)
-  expect(at).toEqual(['%69'])
-  expect(w.store.get('autoCompact:sohbet-1')).toMatchObject({ isOn: true, at: 69, kaynak: 'elle', olcek: 2 })
-})
-
-test("a % set by hand that comes out past Claude's own threshold follows Claude", async ($, on) => {
-  // 60% of 1M is 600k: never reached in a 433k window
-  const { w, at } = await openAt($, on, { isOn: true, at: 60, kaynak: 'elle' }, CLAUDE_AT_92)
-  expect(at).toEqual(['Claude %92'])
-  expect(w.store.get('autoCompact:sohbet-1')).toMatchObject({ isOn: true, kaynak: 'varsayılan', olcek: 2 })
-})
-
-test('a % kept on the new scale is taken as it is', async ($, on) => {
-  expect((await openAt($, on, { isOn: true, at: 60, kaynak: 'elle', olcek: 2 }, CLAUDE_AT_92)).at).toEqual(['%60'])
-})
-
-test('a new chat with nothing kept is on, follows Claude, and writes nothing', async ($, on) => {
-  const { w, at } = await openAt($, on, undefined, CLAUDE_AT_92)
-  expect(at).toEqual(['Claude %92'])
-  expect(w.store.has('autoCompact:sohbet-1')).toBe(false)
-})
-
-test('switched off, the band starts nothing, and still says where Claude compacts', async ($, on) => {
-  let compactions = 0
-  on('session.compact', () => {
-    compactions += 1
-    return summary()
-  })
-  const { w, at } = await openAt($, on, { isOn: false, at: 75, kaynak: 'varsayılan', olcek: 2 }, CLAUDE_AT_92, 60)
-  expect(at).toEqual(['Claude %92'])
-  await $.turn.start({ text: 'iş', turnId: 't1' })
-  await $.turn.complete(turnEnd('t1'))
-  await w.clock.advance(30 * SEC)
-  expect(compactions).toBe(0)
-})
 
 test("Claude's own compaction: shown while it runs, noted after it, and the band adds none of its own", async ($, on) => {
   let compactions = 0
@@ -1410,8 +1003,8 @@ test("Claude's own compaction: shown while it runs, noted after it, and the band
   ui.push(band as never)
   await $.session.compact({ trigger: 'auto', messages: TALK } as never)
   expect(during).toBe(true)
-  expect(await band.find({ type: 'Button', key: 'compact' })).toMatchObject({ props: { label: 'Sıkıştır' } })
-  expect(await band.find({ type: 'Text', text: /^Son sıkıştırma .+ \(.+\) · 400k → 62k$/ })).toBeDefined()
+  expect(await band.find({ type: 'Button', key: 'compact' })).toMatchObject({ props: { label: 'Sohbeti şimdi sıkıştır' } })
+  expect(await band.find({ type: 'Text', text: /^\d\d:\d\d · Claude · 400k → 62k$/ })).toBeDefined()
   await w.clock.advance(60 * SEC)
   expect(compactions).toBe(1)
   await band.unmount()
@@ -1424,8 +1017,8 @@ test("a subagent's compaction is only counted; a precomputed summary is not one"
   await $.session.compact({ trigger: 'auto', agentId: 'a1', messages: TALK } as never)
   await $.session.compact({ trigger: 'precompute', messages: TALK } as never)
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ type: 'Button', key: 'compact' })).toMatchObject({ props: { label: 'Sıkıştır' } })
-  expect(await ui.find({ type: 'Text', text: 'alt ajanlarda 1 sıkıştırma' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'compact' })).toMatchObject({ props: { label: 'Sohbeti şimdi sıkıştır' } })
+  expect(await ui.find({ type: 'Text', text: '1 sıkıştırma' })).toBeDefined()
   await ui.unmount()
 })
 
@@ -1446,7 +1039,7 @@ function serviceWith(snap: unknown, isUp: () => boolean = () => true) {
   }
 }
 // the reset is 3h 24m off at the first look, a minute less later on
-const EWMA_BINDING = /^Bu hızla 5 saatlik limit ~\d\d:\d\d civarı dolar/
+const EWMA_BINDING = /^5 saatlik kota \d\d:\d\d'[dt][ae] biter$/
 
 test("with Cetvel's EWMA forecast the band takes its pace, and its own again when Cetvel stops", async ($, on) => {
   let isUp = true
@@ -1630,8 +1223,6 @@ test('with Cetvel: a narrow band switches the table to 2-row cards without dropp
   for (const name of ['Codex', 'Antigravity · Gemini', 'Antigravity · Claude/GPT', 'Antigravity · Argon', 'EVREN']) {
     expect(await ui.find({ type: 'Text', text: name })).toBeDefined()
   }
-  expect(await ui.find({ type: 'Text', text: /Modeller: Hydrogen, 3\.8 Flash/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /Modeller: Opus, Sonnet, GPT-OSS/ })).toBeDefined()
   expect(await ui.find({ text: /Plus|Pro\b|Max|Ultra/ })).toBeUndefined()
   await ui.unmount()
 })
@@ -1666,17 +1257,15 @@ test('fitOthers: whole when it fits, else the narrowest first and "+N", never pa
     return Math.ceil(chars * glyph) + items - 1
   }
   for (let cols = 20; cols <= 120; cols++) for (const glyph of [1, 0.8]) expect(widthOf(fitOthers(list, cols, glyph), glyph)).toBeLessThanOrEqual(cols)
-  expect(otherFull(list, false)).toBe('Diğer (dolu): Codex %16 hafta · Gemini %77 5 sa · Claude/GPT (agy) %53 5 sa · Argon %3 hafta')
 })
 
-test('fitOthers: the stale note goes to the hint before a platform does', () => {
+test('fitOthers: the stale note goes before a platform does', () => {
   const mk = (id: string, name: string, left: number): Other => ({ id, name, percent: 100 - left, left, window: 'hafta', windows: [], isStale: true, level: 0 })
   const list = [mk('c', 'Codex', 84), mk('g', 'Gemini', 23)]
   expect(fitOthers(list, 90, 1, true)).toMatchObject({ hidden: 0, hasNote: true })
   const r = fitOthers(list, 40, 1, true)
   expect(r.hasNote).toBe(false)
   expect(r.shown.length).toBeGreaterThan(0)
-  expect(otherFull(list, true)).toContain('(Kadran yanıt vermiyor)')
 })
 
 // --- New detailed view scenarios (ornek-anlik shape, no badge background, responsive table/cards) ---
@@ -1736,8 +1325,8 @@ test('live Cetvel snapshot: 3 agy pools, Argon dash in 5h, EVREN labels, exhaust
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ plugin: 'kota-bandi', surface, component: 'AbovePrompt', props: { ...PROPS, bodyColumns: 100 } })
     // Claude rows show the used %
-    expect(await ui.find({ type: 'Text', text: '%86 doldu' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: '%79 doldu' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^%86$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^%79$/ })).toBeDefined()
     // Table headers and all 5 connected pools
     expect(await ui.find({ type: 'Text', text: 'Platform' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: '5 saat dolu' })).toBeDefined()
@@ -1758,14 +1347,10 @@ test('live Cetvel snapshot: 3 agy pools, Argon dash in 5h, EVREN labels, exhaust
     // EVREN custom window labels in cells
     expect(await ui.find({ type: 'Text', text: '5 dk' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: 'günlük' })).toBeDefined()
-    // Exhausted cells read red "tükendi" and hints carry unlock time + models
-    // (only the cells: a text match is by substring, and the hover hints say "tükendi" too)
+    // Exhausted cells read red "tükendi"
     const exhausted = await ui.findAll({ type: 'Text', text: /^tükendi$/ })
     expect(exhausted.length).toBe(2)
     expect(exhausted.every(el => el.props.color === 'error')).toBe(true)
-    expect(await ui.find({ type: 'Text', text: /5 sa tükendi · açılış/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /Modeller: Hydrogen, 3\.8 Flash/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /Modeller: Opus, Sonnet, GPT-OSS · hafta tükendi · açılış/ })).toBeDefined()
     await ui.unmount()
   }
 })
@@ -1788,7 +1373,8 @@ test('no highlighter badge or outer frame backgroundColor in any mode', async ($
     expect(texts.every(t => t.props.backgroundColor === undefined)).toBe(true)
     const boxes = await ui.findAll({ type: 'Box' })
     // single frame: neither the root container nor any badge carries backgroundColor or visible border
-    expect(boxes.some(b => b.props.backgroundColor !== undefined)).toBe(false)
+    const painted = (list: typeof boxes) => list.some(b => b.props.backgroundColor !== undefined)
+    expect(painted(boxes)).toBe(false)
     expect(boxes.some(b => b.props.borderColor !== undefined && b.props.borderColor !== '#00000000')).toBe(false)
     expect(boxes[0]!.props.borderStyle).toBeUndefined()
     expect(boxes[0]!.props.paddingX).toBeUndefined()
@@ -1798,14 +1384,14 @@ test('no highlighter badge or outer frame backgroundColor in any mode', async ($
     const shortTexts = await ui.findAll({ type: 'Text' })
     expect(shortTexts.every(t => t.props.backgroundColor === undefined)).toBe(true)
     const shortBoxes = await ui.findAll({ type: 'Box' })
-    expect(shortBoxes.some(b => b.props.backgroundColor !== undefined)).toBe(false)
+    expect(painted(shortBoxes)).toBe(false)
     expect(shortBoxes.some(b => b.props.borderColor !== undefined && b.props.borderColor !== '#00000000')).toBe(false)
     expect(shortBoxes[0]!.props.borderStyle).toBeUndefined()
 
     // hidden mode keeps the exact same single frame
     await ui.press({ key: 'hide' })
     const hiddenBoxes = await ui.findAll({ type: 'Box' })
-    expect(hiddenBoxes.some(b => b.props.backgroundColor !== undefined)).toBe(false)
+    expect(painted(hiddenBoxes)).toBe(false)
     expect(hiddenBoxes.some(b => b.props.borderColor !== undefined && b.props.borderColor !== '#00000000')).toBe(false)
     expect(hiddenBoxes[0]!.props.borderStyle).toBeUndefined()
 
@@ -1869,26 +1455,23 @@ test('responsive thresholds: 4-col table, 3-col table, 2-row cards, and ultra-na
 
 // --- Bug-hunt regressions ---
 
-test('headline and shortHeadline report the binding high-usage window instead of falsely praising the weekly window', () => {
+test('the headline reports the binding high-usage window instead of falsely praising the weekly window', () => {
   // 5-hour window at 85% (ok: resets soon before hitting 100%), weekly comfortably at 20%
   const fiveAmber = forecast({ kind: 'five_hour', percentUsed: 85, resetsAt: iso(15 * MIN) }, NOW)!
   const sevenLow = forecast({ kind: 'seven_day', percentUsed: 20, resetsAt: iso(5 * 24 * HOUR) }, NOW)!
   expect(fiveAmber.status).toBe('ok')
   expect(fiveAmber.level).toBe(1)
   const h1 = headline([fiveAmber, sevenLow], NOW)!
-  const s1 = shortHeadline([fiveAmber, sevenLow], NOW)!
   expect(h1.level).toBe(1)
-  expect(h1.text).toContain('5 Saat')
-  expect(s1.level).toBe(1)
-  expect(s1.text).toContain('5 Saat')
-  expect(s1.text).not.toContain('rahatça yeter')
+  // it lasts, with little left: amber, and no alert
+  expect(h1).toEqual({ text: 'Az kaldı ama bu hızla yeter', level: 1, isAlert: false })
 
   // 5-hour window at 92% (ok, red level 2) -> red warning
   const fiveRed = forecast({ kind: 'five_hour', percentUsed: 92, resetsAt: iso(5 * MIN) }, NOW)!
   expect(fiveRed.status).toBe('ok')
   expect(fiveRed.level).toBe(2)
   expect(headline([fiveRed, sevenLow], NOW)!.level).toBe(2)
-  expect(shortHeadline([fiveRed, sevenLow], NOW)).toEqual({ text: '5 Saat dolmak üzere · %92 doldu', level: 2 })
+  expect(headline([fiveRed, sevenLow], NOW)).toEqual({ text: '5 saatlik kota dolmak üzere', level: 2, isAlert: true })
 })
 
 test('expired Cetvel window resets stale exhausted status to %100 left and drops past reset times', async ($, on) => {
@@ -1953,7 +1536,6 @@ test('NaN, Infinity, past timestamps, missing Cetvel fields, and zero context wi
   expect(leftShown(partialOther)).toBe(0)
   expect(() => poolSlots(partialOther)).not.toThrow()
   expect(() => poolResetWindow(partialOther, NOW)).not.toThrow()
-  expect(poolModels(undefined)).toBeUndefined()
   expect(fitOthers([partialOther], 0, 1)).toEqual({ shown: [], hidden: 1, hasNote: false })
 
   const w = world(on, [{ kind: 'five_hour', percentUsed: NaN as never, resetsAt: iso(2 * HOUR) }])
@@ -1965,24 +1547,18 @@ test('NaN, Infinity, past timestamps, missing Cetvel fields, and zero context wi
   expect(w.logs.every(l => !l.includes('NaN'))).toBe(true)
 })
 
-test('narrow 20-column width renders detailed ask prompt, short mode, and concise strip chip', async ($, on) => {
+test('narrow 20-column width renders short mode and concise strip chip', async ($, on) => {
   world(on, ON_TRACK)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ plugin: 'kota-bandi', surface, component: 'AbovePrompt', props: { ...PROPS, bodyColumns: 20, maxRows: 60 } })
-    for (let i = 0; i < 12; i++) await ui.press({ key: 'autoDown' })
-    const askNext = await ui.find({ type: 'Button', key: 'askNext' })
-    expect(askNext).toBeDefined()
-    expect(String(askNext!.props.label).length).toBeLessThanOrEqual(20)
     await ui.press({ key: 'hide' })
     const show = await ui.find({ type: 'Button', key: 'show' })
     expect(show).toBeDefined()
     // drawn chip text strictly fits inside the 20-column band (<= 16 cols with terminal HOST_HIDE = 4)
     if (surface === 'terminal') expect(show!.text.length).toBeLessThanOrEqual(16)
     await ui.press({ key: 'show' })
-    await ui.press({ key: 'askNext' })
-    for (let i = 0; i < 12; i++) await ui.press({ key: 'autoUp' })
     await ui.unmount()
   }
 })
@@ -2021,7 +1597,102 @@ test('legacy stored "gizli" view migrates seamlessly to single-line "serit" stri
   await ui.unmount()
 })
 
-test('/kota supports off/on and English view aliases, keeping auto-compact alive while off', async ($, on) => {
+test('the box: one small chip at the right edge, one press back to the last open view, by command in both languages', async ($, on) => {
+  const w = world(on, ON_TRACK)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect((await $.command.run({ command: 'kota', args: 'kısa' } as never))?.text).toBe('Kota bandı: kısa görünüm.')
+  for (const surface of [...SURFACES, 'mobile'] as const) {
+    const ui = await $.ui.mount({ plugin: 'kota-bandi', surface, component: 'AbovePrompt', props: PROPS })
+    await ui.press({ key: 'box' })
+    expect(w.store.get('view')).toMatchObject({ mode: 'kutu', last: 'kisa' })
+    expect(await ui.find({ key: 'boxRow' })).toMatchObject({ props: { justifyContent: 'flex-end' } })
+    // the window that binds first and the context, nothing else to press
+    const buttons = await ui.findAll({ type: 'Button' })
+    expect(buttons.map(b => b.props.key)).toEqual(['show'])
+    expect(String(buttons[0]!.props.label)).toBe('Kota bandını aç. 5 Saat %8 doldu · Haftalık %46 doldu · Bağlam %16 doldu')
+    expect((await ui.findAll({ type: 'Text', text: /^%\d+$/ })).map(x => x.text)).toEqual(['%46', '%16'])
+    await ui.press({ key: 'show' })
+    expect(await ui.find({ key: 'short' })).toBeDefined()
+    expect(w.store.get('view')).toMatchObject({ mode: 'kisa', last: 'kisa' })
+    await ui.unmount()
+  }
+  expect((await $.command.run({ command: 'kota', args: 'kutu' } as never))?.text).toBe('Kota bandı: kutu görünüm.')
+  await $.command.run({ command: 'kota', args: 'dil en' } as never)
+  expect((await $.command.run({ command: 'kota', args: 'box' } as never))?.text).toBe('Usage band: box view.')
+})
+
+for (const [mode, key] of [['kutu', 'boxRow'], ['serit', 'stripRow']] as const) {
+  test(`a restart comes back in the stored view (${mode}), and one press opens the last open one`, async ($, on) => {
+    const w = world(on, ON_TRACK, { entries: { view: { mode, last: 'kisa', t: NOW - HOUR } } })
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+    expect(await ui.find({ key })).toBeDefined()
+    await w.clock.advance(30 * SEC)
+    expect(await ui.find({ key })).toBeDefined()
+    expect(w.store.get('view')).toEqual({ mode, last: 'kisa', t: NOW - HOUR })
+    await ui.press({ key: 'show' })
+    expect(await ui.find({ key: 'short' })).toBeDefined()
+    await ui.unmount()
+  })
+}
+
+test('the box and the strip still warn: a sign, the colour, and the words of it for a screen reader', { options: { gorunum: 'hafta' } }, async ($, on) => {
+  world(on, [{ kind: 'seven_day', percentUsed: 78, resetsAt: iso(3 * 24 * HOUR) }])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  for (const mode of ['kutu', 'şerit']) {
+    await $.command.run({ command: 'kota', args: mode } as never)
+    for (const surface of SURFACES) {
+      const ui = await $.ui.mount({ plugin: 'kota-bandi', surface, component: 'AbovePrompt', props: PROPS })
+      expect(await ui.find({ type: 'Text', text: '▲' }), `${mode} ${surface}`).toMatchObject({ props: { color: 'warning' } })
+      expect(await ui.find({ type: 'Text', text: /^%78$/ }), `${mode} ${surface}`).toMatchObject({ props: { color: 'warning' } })
+      expect(String((await ui.find({ type: 'Button', key: 'show' }))!.props.label)).toMatch(/\d\d:\d\d'[dt][ae] biter/)
+      await ui.unmount()
+    }
+  }
+})
+
+test('every icon button has a name in both languages, nothing pops up under the pointer, and a gauge opens the details', async ($, on) => {
+  const w = world(on, ON_TRACK)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const names: Record<string, string[]> = {
+    tr: ['Sohbeti şimdi sıkıştır', 'Ayrıntıları aç', 'Şerit yap: tek ince satır', 'Kutu yap: köşede küçük bir özet'],
+    en: ['Compact this chat now', 'Show the details', 'Strip: one thin line', 'Box: a small summary in the corner'],
+  }
+  for (const lang of ['tr', 'en']) {
+    await $.command.run({ command: 'kota', args: `dil ${lang}` } as never)
+    await $.command.run({ command: 'kota', args: 'kisa' } as never)
+    for (const surface of [...SURFACES, 'mobile'] as const) {
+      const ui = await $.ui.mount({ plugin: 'kota-bandi', surface, component: 'AbovePrompt', props: { ...PROPS, bodyColumns: 150 } })
+      const labels: unknown[] = []
+      for (const key of ['compact', 'collapse', 'hide', 'box']) labels.push((await ui.find({ type: 'Button', key }))!.props.label)
+      expect(labels).toEqual(names[lang]!)
+      // no view draws anything that only the pointer brings up
+      for (const mode of ['detayli', 'serit', 'kutu', 'kisa']) {
+        await $.command.run({ command: 'kota', args: mode } as never)
+        expect((await ui.findAll({ type: 'Box' })).filter(b => (b.props.position === 'absolute' && b.props.height !== 0.125) || b.props.display === 'none'), `${mode} ${surface}`).toEqual([])
+      }
+      if (surface !== 'mobile') {
+        await ui.press({ key: 'open-context' })
+        expect(await ui.find({ key: 'detailed' })).toBeDefined()
+        await ui.press({ key: 'collapse' })
+      }
+      await ui.unmount()
+    }
+  }
+  const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+  await ui.press({ key: 'open-seven_day' })
+  expect(w.store.get('view')).toMatchObject({ mode: 'detayli' })
+  // there each icon stands with its word
+  for (const word of ['Compact', 'Short', 'Strip', 'Box']) expect(await ui.find({ type: 'Text', text: word })).toBeDefined()
+  await ui.unmount()
+})
+
+test("Turkish: a clock's suffix follows how it is read", () => {
+  const said = ['10:15', '16:00', '09:30', '20:40', '20:00', '00:00', '13:50', '23:01', '11:26'].map(trAt)
+  expect(said).toEqual(["10:15'te", "16:00'da", "09:30'da", "20:40'ta", "20:00'de", "00:00'da", "13:50'de", "23:01'de", "11:26'da"])
+})
+
+test('/kota supports off/on and English view aliases, the band gone while off', async ($, on) => {
   const w = world(on, ON_TRACK)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
@@ -2052,32 +1723,32 @@ test('userConfig dil="en" renders the entire band in English across all three vi
 
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ plugin: 'kota-bandi', surface, component: 'AbovePrompt', props: { ...PROPS, bodyColumns: 110 } })
-    expect(await ui.find({ type: 'Text', text: 'Auto-compact' })).toBeDefined()
-    expect(await ui.find({ type: 'Button', key: 'compact' })).toMatchObject({ props: { label: 'Compact' } })
-    expect(await ui.find({ type: 'Button', key: 'collapse' })).toMatchObject({ props: { label: '▾ Short' } })
-    expect(await ui.find({ type: 'Button', key: 'hide' })).toMatchObject({ props: { label: '─ Strip' } })
-    expect(await ui.find({ type: 'Text', text: '70% used' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: '16% used' })).toBeDefined()
+    expect(await ui.find({ type: 'Button', key: 'compact' })).toMatchObject({ props: { label: 'Compact this chat now' } })
+    expect(await ui.find({ type: 'Button', key: 'collapse' })).toMatchObject({ props: { label: 'Back to the short view' } })
+    expect(await ui.find({ type: 'Button', key: 'hide' })).toMatchObject({ props: { label: 'Strip: one thin line' } })
+    expect(await ui.find({ type: 'Button', key: 'box' })).toMatchObject({ props: { label: 'Box: a small summary in the corner' } })
+    expect(await ui.find({ type: 'Text', text: /^70%$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^16%$/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: 'Messages' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: 'Other platforms' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: '5h used' })).toBeDefined()
     // zero Turkish UI leaks in English mode
-    expect(await ui.find({ text: /Bağlam|Haftalık|Sıkıştır|kalan|dolu|doldu|Şerit|Kısa|Ayrıntılı|Diğer platformlar/ })).toBeUndefined()
+    expect(await ui.find({ text: /Bağlam|Haftalık|Sıkıştır|Kalan|yeter|biter|dolu|doldu|Şerit|Kutu|Kısa|Ayrıntı|Diğer platformlar/ })).toBeUndefined()
 
     // compact mode in English
     await ui.press({ key: 'collapse' })
-    expect(await ui.find({ type: 'Button', key: 'collapse' })).toMatchObject({ props: { label: '▴ Details' } })
-    expect(await ui.find({ type: 'Text', text: '70% used' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: '16% used' })).toBeDefined()
-    expect(await ui.find({ text: /Bağlam|Hafta|kalan|dolu|doldu/ })).toBeUndefined()
+    expect(await ui.find({ type: 'Button', key: 'collapse' })).toMatchObject({ props: { label: 'Show the details' } })
+    expect(await ui.find({ type: 'Text', text: /^70%$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^16%$/ })).toBeDefined()
+    expect(await ui.find({ text: /Bağlam|Hafta|kaldı|yenilenir|biter|dolu|doldu/ })).toBeUndefined()
 
     // strip mode in English
     await ui.press({ key: 'hide' })
     const show = await ui.find({ type: 'Button', key: 'show' })
     expect(show).toBeDefined()
-    expect(String(show!.props.label)).toContain('Open usage band.')
-    expect(await ui.find({ type: 'Text', text: /5h 70% used/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: 'Context 16% used' })).toBeDefined()
+    expect(String(show!.props.label)).toContain('Open the usage band.')
+    expect(await ui.find({ type: 'Text', text: /^70%$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^16%$/ })).toBeDefined()
     await ui.press({ key: 'show' })
     await ui.press({ key: 'collapse' })
     await ui.unmount()
@@ -2089,15 +1760,15 @@ test('userConfig dil="otomatik" follows Claude language setting and LANG environ
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ type: 'Text', text: 'Auto-compact' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: '8% used' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'compact' })).toMatchObject({ props: { label: 'Compact this chat now' } })
+  expect(await ui.find({ type: 'Text', text: /^8%$/ })).toBeDefined()
   await ui.unmount()
 
   // Live switch via /kota dil tr updates the band immediately
   expect((await $.command.run({ command: 'kota', args: 'dil tr' } as never))?.text).toBe('Kota bandı dili: Türkçe.')
   const trUi = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await trUi.find({ type: 'Text', text: 'Oto. sıkıştır' })).toBeDefined()
-  expect(await trUi.find({ type: 'Text', text: '%8 doldu' })).toBeDefined()
+  expect(await trUi.find({ type: 'Button', key: 'compact' })).toMatchObject({ props: { label: 'Sohbeti şimdi sıkıştır' } })
+  expect(await trUi.find({ type: 'Text', text: /^%8$/ })).toBeDefined()
   await trUi.unmount()
 
   // Pure helpers for locale/setting parsing
@@ -2114,8 +1785,8 @@ test('userConfig dil="otomatik" falls back to LANG env var when Claude language 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ type: 'Text', text: 'Oto. sıkıştır' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: '%8 doldu' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'compact' })).toMatchObject({ props: { label: 'Sohbeti şimdi sıkıştır' } })
+  expect(await ui.find({ type: 'Text', text: /^%8$/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -2127,8 +1798,8 @@ test('tight maxRows with 5 Cetvel pools keeps detailed view open by folding othe
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await w.clock.advance(6 * SEC)
 
-  // maxRows = 12 fits Claude + Context (split = 8 rows) + 1-line otherSummary, NOT the 8-row full table
-  const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: { ...PROPS, bodyColumns: 110, maxRows: 12 } })
+  // maxRows = 13 fits the two columns (9 rows and the header) + 1-line otherSummary, NOT the 8-row full table
+  const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: { ...PROPS, bodyColumns: 110, maxRows: 13 } })
   expect(await ui.find({ key: 'detailSplit' })).toBeDefined()
   expect(await ui.find({ key: 'otherSummary' })).toBeDefined()
   expect(await ui.find({ key: 'shortOneRow' })).toBeUndefined()
@@ -2159,11 +1830,11 @@ test('context window 200k vs 1M is clearly shown and free space matches real win
 
   const ui200 = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
   expect(await ui200.find({ type: 'Text', text: '200k' })).toBeDefined()
-  expect(await ui200.find({ type: 'Text', text: '%50 doldu' })).toBeDefined()
-  expect(await ui200.find({ type: 'Text', text: '· 100k boş' })).toBeDefined()
+  expect(await ui200.find({ type: 'Text', text: /^%50$/ })).toBeDefined()
+  expect(await ui200.find({ text: 'Boş yer100k' })).toBeDefined()
   await ui200.press({ key: 'collapse' })
-  expect(await ui200.find({ type: 'Text', text: '200k' })).toBeDefined()
-  expect(await ui200.find({ type: 'Text', text: '%50 doldu' })).toBeDefined()
+  expect(await ui200.find({ type: 'Text', text: '100k boş' })).toBeDefined()
+  expect(await ui200.find({ type: 'Text', text: /^%50$/ })).toBeDefined()
   await ui200.press({ key: 'collapse' })
   await ui200.unmount()
 
@@ -2175,8 +1846,8 @@ test('context window 200k vs 1M is clearly shown and free space matches real win
   await $.session.measure({ context: { window: 1_000_000, tokens: 630_000, percent: 63 }, rateLimits: ON_TRACK, changed: [] })
   const ui1m = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
   expect(await ui1m.find({ type: 'Text', text: '1M' })).toBeDefined()
-  expect(await ui1m.find({ type: 'Text', text: '%63 doldu' })).toBeDefined()
-  expect(await ui1m.find({ type: 'Text', text: '· 337k boş' })).toBeDefined()
+  expect(await ui1m.find({ type: 'Text', text: /^%63$/ })).toBeDefined()
+  expect(await ui1m.find({ text: 'Boş yer337k' })).toBeDefined()
   await ui1m.unmount()
 
   // Zero window never prints "0" as a window size tag
@@ -2201,8 +1872,9 @@ test('offline / 429 unreadable quota is surfaced across detailed, compact, and s
 
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
   expect(await ui.find({ text: /kota okunamadı \(reddedildi \(429\)\)/ })).toBeDefined()
+  // the short view says it in two words; why is in the details
   await ui.press({ key: 'collapse' })
-  expect(await ui.find({ text: /kota okunamadı \(reddedildi \(429\)\)/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Kota okunamadı$/ })).toBeDefined()
   await ui.press({ key: 'hide' })
   expect(await ui.find({ text: /Kota okunamadı/ })).toBeDefined()
   await ui.unmount()
@@ -2212,6 +1884,7 @@ test('offline / 429 unreadable quota is surfaced across detailed, compact, and s
   const enUi = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
   expect(await enUi.find({ text: /Quota unavailable/ })).toBeDefined()
   await enUi.press({ key: 'show' })
+  await enUi.press({ key: 'collapse' })
   expect(await enUi.find({ text: /quota unavailable \(rate limited \(429\)\)/ })).toBeDefined()
   await enUi.unmount()
 
@@ -2220,11 +1893,13 @@ test('offline / 429 unreadable quota is surfaced across detailed, compact, and s
   expect(formatLimitError('bağlantı kurulamadı', 'en')).toBe('offline')
 })
 
-test('manual Compact button clears pending ask prompt on success and localizes failure in English', { options: { dil: 'en' } }, async ($, on) => {
+test('manual Compact button runs /compact and localizes failure in English', { options: { dil: 'en' } }, async ($, on) => {
   let shouldFail = false
+  let runs = 0
   const w = world(on, ON_TRACK)
   on('command.run', (_, e) => {
     if (e.command === 'compact') {
+      runs += 1
       if (shouldFail) throw new Error('busy')
       return { text: 'compacted' } as never
     }
@@ -2233,13 +1908,10 @@ test('manual Compact button clears pending ask prompt on success and localizes f
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  // lower threshold to 15% (below 16% context) -> triggers askRow
-  for (let i = 0; i < 12; i++) await ui.press({ key: 'autoDown' })
-  expect(await ui.find({ type: 'Button', key: 'askNow' })).toBeDefined()
-  // clicking manual Compact clears the pending ask prompt
   await ui.press({ key: 'compact' })
   await w.clock.advance(SEC)
-  expect(await ui.find({ type: 'Button', key: 'askNow' })).toBeUndefined()
+  expect(runs).toBe(1)
+  expect(w.toasts.filter(t => /compaction/.test(t))).toEqual([])
 
   // refusal shows clean English toast with no raw engine error leak
   shouldFail = true
@@ -2247,33 +1919,6 @@ test('manual Compact button clears pending ask prompt on success and localizes f
   await w.clock.advance(SEC)
   expect(w.toasts.some(t => /^Could not start compaction\./.test(t))).toBe(true)
   expect(w.toasts.some(t => /\bbusy\b/.test(t))).toBe(false)
-  await ui.unmount()
-})
-
-test('threshold stepper dims at 15%/95% bounds, clamps corrupt stored values, and serializes rapid clicks', async ($, on) => {
-  const w = world(on, ON_TRACK, { entries: { 'autoCompact:sohbet-1': { isOn: true, at: 150, kaynak: 'elle' } } })
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-
-  const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  // Corrupt 150% was clamped to 95% and '+' button is dimmed
-  expect(await ui.find({ type: 'Text', text: '%95' })).toBeDefined()
-  expect((await ui.find({ type: 'Button', key: 'autoUp' }))?.props.dimColor).toBe(true)
-  expect((await ui.find({ type: 'Button', key: 'autoDown' }))?.props.dimColor).toBe(false)
-
-  // Rapid consecutive presses in parallel never lose a step (95 -> 75 in 4 clicks)
-  await Promise.all([
-    ui.press({ key: 'autoDown' }),
-    ui.press({ key: 'autoDown' }),
-    ui.press({ key: 'autoDown' }),
-    ui.press({ key: 'autoDown' }),
-  ])
-  expect(await ui.find({ type: 'Text', text: '%75' })).toBeDefined()
-  expect(w.store.get('autoCompact:sohbet-1')).toMatchObject({ isOn: true, at: 75 })
-
-  // Reaching 15% dims the '-' button
-  for (let i = 0; i < 12; i++) await ui.press({ key: 'autoDown' })
-  expect(await ui.find({ type: 'Text', text: '%15' })).toBeDefined()
-  expect((await ui.find({ type: 'Button', key: 'autoDown' }))?.props.dimColor).toBe(true)
   await ui.unmount()
 })
 
@@ -2298,11 +1943,13 @@ test('run-out within 1 minute of reset stays ok, and 24-hour clock / English dat
   expect(dayTime(NOW + 26 * HOUR, NOW, 'en')).toMatch(/^tomorrow \d\d:\d\d$/)
   expect(shortClock(NOW + 2 * HOUR, NOW, 'en')).toMatch(/^\d\d:\d\d$/)
   const outF = forecast({ kind: 'five_hour', percentUsed: 70, resetsAt: iso(4 * HOUR) }, NOW)!
-  expect(shortHeadline([outF], NOW, 'en')?.text).toMatch(/^At this pace, 5-hour limit runs out ~\d\d:\d\d \(est\.\)$/)
-  expect(headline([outF], NOW, 'en')?.text).toMatch(/^At this pace, 5-hour limit runs out ~\d\d:\d\d \(est\.\) · resets today \d\d:\d\d$/)
+  // the window is named only beside another; an early estimate is said as one
+  expect(headline([outF], NOW, 'en')?.text).toMatch(/^Runs out around \d\d:\d\d$/)
+  const week = forecast({ kind: 'seven_day', percentUsed: 5, resetsAt: iso(3 * 24 * HOUR) }, NOW)!
+  expect(headline([outF, week], NOW, 'en')?.text).toMatch(/^5-hour quota runs out around \d\d:\d\d$/)
 })
 
-test('narrow 46-column (~380px) desktop panel renders cleanly in all 3 modes in TR and EN, and 20-col compact shows legend', async ($, on) => {
+test('narrow 46-column (~380px) desktop panel renders cleanly in all 3 modes in TR and EN, and 20-col compact still shows every share', async ($, on) => {
   world(on, RUNS_OUT)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
@@ -2320,11 +1967,12 @@ test('narrow 46-column (~380px) desktop panel renders cleanly in all 3 modes in 
     await ui.unmount()
   }
 
-  // Ultra-narrow 20-column compact mode shows explicit legend when inline "kalan"/"dolu" cannot fit
+  // at 20 columns the names go but the shortest ones, never a share or a control
   await $.command.run({ command: 'kota', args: 'dil tr' } as never)
   const tiny = await $.ui.mount({ plugin: 'kota-bandi', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, bodyColumns: 20 } })
   await tiny.press({ key: 'collapse' })
-  expect(await tiny.find({ type: 'Text', text: '% = dolan kısım' })).toBeDefined()
+  for (const text of ['5s', 'Hf', /^%70$/, /^%46$/, /^%16$/]) expect(await tiny.find({ type: 'Text', text })).toBeDefined()
+  for (const key of ['compact', 'collapse', 'hide', 'box']) expect(await tiny.find({ type: 'Button', key })).toBeDefined()
   await tiny.unmount()
 })
 
@@ -2376,8 +2024,8 @@ test('sync: a slow provider beneath session.start never holds the band back unti
   // read within seconds, with nobody having typed anything
   expect(planAsks(w)).toBeGreaterThan(0)
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ type: 'Text', text: '%8 doldu' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: '%46 doldu' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^%8$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^%46$/ })).toBeDefined()
   await ui.unmount()
   release()
   await starting
@@ -2389,7 +2037,7 @@ test('sync: a command name another copy holds does not stop the loop (no timers 
   await w.clock.advance(8 * SEC)
   expect(planAsks(w)).toBeGreaterThan(0)
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ type: 'Text', text: '%8 doldu' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^%8$/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -2420,7 +2068,7 @@ test('sync: a read that never answers is left behind, the band goes on from the 
   // the stuck look is given up after its time, and the next one reads the new figure
   await w.clock.advance(70 * SEC)
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ type: 'Text', text: '%21 doldu' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^%21$/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -2444,7 +2092,7 @@ test('sync: opening asks for fresh figures within seconds, then every two minute
   await w.clock.advance(3 * MIN)
   expect(planAsks(w)).toBeGreaterThanOrEqual(2)
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ type: 'Text', text: '%19 doldu' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^%19$/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -2482,8 +2130,8 @@ test('display: the used share, "%91 doldu" / "91% used", the bar filled to it, o
   ])
   await $.session.measure(MEASURE)
   const desktop = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await desktop.find({ type: 'Text', text: '%91 doldu' })).toBeDefined()
-  const svg = (await desktop.findAll({ type: 'Svg' })).find(x => /^5 saat %91 doldu/.test(String(x.props.alt)))
+  expect(await desktop.find({ type: 'Text', text: /^%91$/ })).toBeDefined()
+  const svg = (await desktop.findAll({ type: 'Svg' })).find(x => /^5 Saat %91 doldu/.test(String(x.props.alt)))
   expect(svg).toBeDefined()
   const source = String(svg!.props.source)
   const px = Number(/width="(\d+)" height="10"/.exec(source)![1])
@@ -2493,29 +2141,27 @@ test('display: the used share, "%91 doldu" / "91% used", the bar filled to it, o
   expect(Number(fill![1]) / px).toBeLessThan(0.93)
   await desktop.unmount()
   const term = await $.ui.mount({ plugin: 'kota-bandi', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
-  // 48-column Claude column: 27 bar cells, 91% of them filled
-  const filled = (await term.findAll({ type: 'Text' })).map(x => x.text).find(t => /^━+$/.test(t) && t.length === Math.round(0.91 * 27))
+  // 48-column Claude column: the bar is as long, 91% of it filled
+  const filled = (await term.findAll({ type: 'Text' })).map(x => x.text).find(t => /^━+$/.test(t) && t.length === Math.round(0.91 * 48))
   expect(filled).toBeDefined()
   await term.unmount()
   await $.command.run({ command: 'kota', args: 'dil en' } as never)
   const en = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await en.find({ type: 'Text', text: '91% used' })).toBeDefined()
+  expect(await en.find({ type: 'Text', text: /^91%$/ })).toBeDefined()
   // what is left is said once, in words, under the bar; the bar and its % stay the used share
-  expect(await en.find({ type: 'Text', text: '9% left' })).toBeDefined()
-  expect(await en.find({ type: 'Text', text: /9[01]% left|kalan/ })).toBeUndefined()
+  expect(await en.find({ type: 'Text', text: /^9% left$/ })).toBeDefined()
+  expect(await en.find({ text: /9[01]% left|Kalan|kaldı/ })).toBeUndefined()
   await en.unmount()
 })
 
-test('display: forecast texts count the used share too ("Dönem sonu ~%81 dolu"), and each row says what is left beside it', async ($, on) => {
+test('display: the forecast counts the used share too ("dönem sonu ~%81"), and each window says what is left', async ($, on) => {
   world(on, ON_TRACK)
   await $.session.measure(MEASURE)
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ type: 'Text', text: /^Dönem sonu ~%81 dolu/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^yeter · dönem sonu ~%81$/ })).toBeDefined()
   // one answer each: %8 used leaves %92, %46 leaves %54; never the word that once stood on the bar itself
   expect((await ui.findAll({ type: 'Text', text: /kaldı$/ })).map(x => x.text)).toEqual(['%92 kaldı', '%54 kaldı'])
-  expect(await ui.find({ text: /kalan/ })).toBeUndefined()
   await ui.unmount()
-  expect(shortHeadline([forecast({ kind: 'five_hour', percentUsed: 80, resetsAt: iso(HOUR) }, NOW)!], NOW)!.text).toMatch(/%80 doldu/)
 })
 
 test('colour: a window opens green whatever the pace says, amber and red as it fills', () => {
@@ -2545,15 +2191,15 @@ test('colour: a fast service pace at the start of a window draws the bars green 
   await w.clock.advance(6 * SEC)
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
   // the Claude rows only (another platform's pool may well be amber)
-  const sources = (await ui.findAll({ type: 'Svg' })).filter(x => /^(5 saat|Haftalık) /.test(String(x.props.alt))).map(x => String(x.props.source))
+  const sources = (await ui.findAll({ type: 'Svg' })).filter(x => /^(5 Saat|Haftalık) /.test(String(x.props.alt))).map(x => String(x.props.source))
   expect(sources).toHaveLength(2)
   expect(sources.every(src => src.includes('#149245') && !src.includes('#e14348') && !src.includes('#c26606'))).toBe(true)
-  const shownUsed = await ui.findAll({ type: 'Text', text: /^%\d doldu$/ })
+  const shownUsed = await ui.findAll({ type: 'Text', text: /^%\d$/ })
   expect(shownUsed.length).toBeGreaterThan(0)
   expect(shownUsed.every(x => x.props.color === 'success')).toBe(true)
   await ui.unmount()
   const term = await $.ui.mount({ plugin: 'kota-bandi', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
-  const termUsed = await term.findAll({ type: 'Text', text: /^%\d doldu$/ })
+  const termUsed = await term.findAll({ type: 'Text', text: /^%\d$/ })
   expect(termUsed.length).toBeGreaterThan(0)
   expect(termUsed.every(x => x.props.color === 'success')).toBe(true)
   await term.unmount()
@@ -2566,7 +2212,7 @@ test('plan: Ultra has no 5 hour window anywhere, and its model counter is its ow
   for (const lang of ['dil tr', 'dil en']) {
     await $.command.run({ command: 'kota', args: lang } as never)
     for (const surface of SURFACES) {
-      for (const mode of ['detayli', 'kisa', 'serit']) {
+      for (const mode of ['detayli', 'kisa', 'serit', 'kutu']) {
         await $.command.run({ command: 'kota', args: mode } as never)
         const ui = await $.ui.mount({ plugin: 'kota-bandi', surface, component: 'AbovePrompt', props: PROPS })
         expect(await ui.find({ text: FIVE_HOUR_WORDS })).toBeUndefined()
@@ -2578,8 +2224,8 @@ test('plan: Ultra has no 5 hour window anywhere, and its model counter is its ow
   await $.command.run({ command: 'kota', args: 'ayrıntılı' } as never)
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
   expect(await ui.find({ type: 'Text', text: 'Haftalık · Fable' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: '%85 doldu' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: '%46 doldu' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^%85$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^%46$/ })).toBeDefined()
   await ui.unmount()
   // the shape of the answer is kept as key names and types only: no value, no model name
   const file = w.files[`${CONFIG}/plugins/data/kota-bandi/usage-alanlari.json`]
@@ -2594,10 +2240,10 @@ test('plan: a model counter that is high never raises a general warning', async 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await w.clock.advance(3 * MIN)
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ text: /Kotan sıfırlanmaya kadar rahatça yeter/ })).toBeDefined()
-  expect(await ui.find({ text: /Limite ulaşıldı|dolmak üzere|Bu hızla/ })).toBeUndefined()
+  expect(await ui.find({ text: /^Kota bu hızla yeter$/ })).toBeDefined()
+  expect(await ui.find({ text: /kota doldu|dolmak üzere|kota .+ biter/ })).toBeUndefined()
   // its own row says so, red
-  expect(await ui.find({ type: 'Text', text: '%97 doldu' })).toMatchObject({ props: { color: 'error' } })
+  expect(await ui.find({ type: 'Text', text: /^%97$/ })).toMatchObject({ props: { color: 'error' } })
   await ui.unmount()
   expect(w.toasts.some(t => /Erken bitiş/.test(t))).toBe(false)
   await $.command.run({ command: 'kota', args: 'şerit' } as never)
@@ -2618,8 +2264,8 @@ test('plan: back to Max, the 5 hour window comes back with the next answer', asy
   body = MAX_BODY
   await w.clock.advance(3 * MIN)
   const max = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await max.find({ type: 'Text', text: '5 saat' })).toBeDefined()
-  expect(await max.find({ type: 'Text', text: '%8 doldu' })).toBeDefined()
+  expect(await max.find({ type: 'Text', text: '5 Saat' })).toBeDefined()
+  expect(await max.find({ type: 'Text', text: /^%8$/ })).toBeDefined()
   expect(await max.find({ type: 'Text', text: 'Haftalık · Fable' })).toBeUndefined()
   await max.unmount()
 })
@@ -2747,8 +2393,8 @@ test('one band: the same mod from two marketplaces draws once (winner by name, e
   expect(winnerOf(enabledCopies({ enabledPlugins: both }))).toBe('kota-bandi@yerel-modlar')
   expect(winnerOf(['kota-bandi@b', 'kota-bandi@a'])).toBe('kota-bandi@a')
   const copies = enabledCopies({ enabledPlugins: both })
-  expect(selfIdOf('C:\\ev\\.claude\\yerel-modlar\\kota-bandi', copies)).toBe('kota-bandi@yerel-modlar')
-  expect(selfIdOf('C:/ev/.claude/plugins/cache/claude-usage-band/kota-bandi/0.10.0', copies)).toBe('kota-bandi@claude-usage-band')
+  expect(selfIdOf('C:\\Users\\x\\.claude\\yerel-modlar\\kota-bandi', copies)).toBe('kota-bandi@yerel-modlar')
+  expect(selfIdOf('C:/Users/x/.claude/plugins/cache/claude-usage-band/kota-bandi/0.10.0', copies)).toBe('kota-bandi@claude-usage-band')
   expect(selfIdOf('D:/modlar/kota-bandi', copies)).toBeUndefined()
 
   // here this copy's folder names neither: the claim file settles it. Another copy's fresh claim wins
@@ -2763,14 +2409,14 @@ test('one band: the same mod from two marketplaces draws once (winner by name, e
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await w.clock.advance(8 * SEC)
   const second = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await second.find({ type: 'Text', text: 'Claude' })).toBeUndefined()
+  expect(await second.find({ type: 'Text', text: 'Bağlam' })).toBeUndefined()
   await second.unmount()
   // it asked nothing and took no command
   expect(planAsks(w)).toBe(0)
   // the other copy goes quiet: this one takes over by itself
   await w.clock.advance(60 * SEC)
   const owner = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await owner.find({ type: 'Text', text: 'Claude' })).toBeDefined()
+  expect(await owner.find({ type: 'Text', text: 'Bağlam' })).toBeDefined()
   await owner.unmount()
 })
 
@@ -2780,7 +2426,7 @@ test('one band: alone it owns the band (no claim asked, nothing written)', async
   await w.clock.advance(15 * SEC)
   expect(w.files[`${CONFIG}/plugins/data/kota-bandi/sahip.json`]).toBeUndefined()
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ type: 'Text', text: 'Claude' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Bağlam' })).toBeDefined()
   await ui.unmount()
 })
 
@@ -2857,11 +2503,13 @@ function needOf(node: Node, glyph: number, clipped: string[]): number {
   if (node.type === 'Text') return String(p.wrap ?? 'wrap') === 'wrap' ? Math.max(0, ...text.split(' ').map(x => x.length)) * glyph : text.length * glyph
   if (node.type === 'Svg') return 0
   const kids = (node.children ?? []).filter(k => !(k && typeof k === 'object' && ((k as { props?: Record<string, unknown> }).props?.display === 'none' || (k as { props?: Record<string, unknown> }).props?.position === 'absolute')))
+  // a card (a Button with a Box in it) is as wide as the Box; the terminal keeps a cell at its left
+  if (node.type === 'Button' && kids.some(k => typeof k === 'object' && (k as { type?: string }).type === 'Box')) return Math.max(...kids.map(k => needOf(k as Node, glyph, clipped))) + (glyph < 1 ? 0 : 1)
   if (node.type === 'Button') return (kids.length > 0 ? text.length : String(p.label ?? '').length) * glyph + (glyph < 1 ? (p.plain ? 2 : 3) : p.plain ? 0 : 4)
   const needs = kids.map(k => needOf(k as Node, glyph, clipped))
   const isRow = p.flexDirection !== 'column'
   const inner =
-    (!isRow || p.flexWrap === 'wrap' ? Math.max(0, ...needs) : needs.reduce((sum, n) => sum + n, 0) + num(p.columnGap) * Math.max(0, needs.length - 1)) + num(p.paddingRight) + num(p.paddingLeft)
+    (!isRow || p.flexWrap === 'wrap' ? Math.max(0, ...needs) : needs.reduce((sum, n) => sum + n, 0) + num(p.columnGap) * Math.max(0, needs.length - 1)) + num(p.paddingRight) + num(p.paddingLeft) + (p.borderStyle ? 0.25 : 0)
   if (typeof p.width === 'number') {
     if (inner > p.width + 0.5) clipped.push(`${text} (${inner.toFixed(1)} > ${p.width})`)
     return p.width + num(p.marginLeft) + num(p.marginRight)
@@ -2890,9 +2538,9 @@ test('layout: nothing runs over or is cut at 320, 480, 800 and 1400 px, in every
   const wrong: string[] = []
   for (const lang of ['tr', 'en']) {
     await $.command.run({ command: 'kota', args: `dil ${lang}` } as never)
-    for (const mode of ['ayrıntılı', 'kısa', 'şerit']) {
+    for (const mode of ['ayrıntılı', 'kısa', 'şerit', 'kutu']) {
       await $.command.run({ command: 'kota', args: mode } as never)
-      for (const surface of ['desktop', 'terminal'] as const) {
+      for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
         for (const bodyColumns of [34, 40, 60, 84, 100, 175]) {
           const ui = await $.ui.mount({ plugin: 'kota-bandi', surface, component: 'AbovePrompt', props: { ...PROPS, bodyColumns, maxRows: 60 } })
           const clipped: string[] = []
@@ -2907,40 +2555,53 @@ test('layout: nothing runs over or is cut at 320, 480, 800 and 1400 px, in every
   expect(wrong).toEqual([])
 })
 
-// each view answers the three questions of the window that binds first, wherever it has the room
-test('the three answers: what is left, when it resets, whether the pace lasts, in every view', async ($, on) => {
-  world(on, [{ kind: 'seven_day', percentUsed: 46, resetsAt: iso(3 * DAY_MS + 7 * HOUR) }], {})
+// each view answers the questions of the window that binds first, and says the context's room, in its own few signs
+test('what each view says when all is well, in both languages', { options: { gorunum: 'hafta' } }, async ($, on) => {
+  world(on, [], { usageFn: () => ({ ...usageAt(20, { autoCompactThreshold: 967_000, isAutoCompactEnabled: true }), rateLimits: [{ kind: 'seven_day', percentUsed: 46, resetsAt: iso(3 * DAY_MS + 7 * HOUR) }] }) })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const texts = async () => {
-    const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: { ...PROPS, bodyColumns: 130 } })
-    const all = (await ui.findAll({ type: 'Text' })).map(x => x.text).join('|')
-    await ui.unmount()
-    return all
+  const said: Record<string, Record<string, string>> = {
+    tr: {
+      'kısa': '◷ Hafta %46 ↻ 3g 7sa ◧ Bağlam %20 ⤓ 767k ⤓ ▾ ▫',
+      'şerit': '◷ %46 ↻ 3g 7sa ◧ %20 ⤓ 767k ▾',
+      'kutu': '[ ◷ %46 ◧ %20 ]',
+    },
+    en: {
+      'kısa': '◷ Week 46% ↻ 3d 7h ◧ Context 20% ⤓ 767k ⤓ ▾ ▫',
+      'şerit': '◷ 46% ↻ 3d 7h ◧ 20% ⤓ 767k ▾',
+      'kutu': '[ ◷ 46% ◧ 20% ]',
+    },
   }
-  const answers: Record<string, RegExp[]> = {
-    'ayrıntılı': [/%54 kaldı/, /sıfırlama .+3.g.7.sa/, /rahatça yeter/],
-    'kısa': [/%54 kaldı/, /3g 7sa/, /rahatça yeter/],
-    'şerit': [/%54 kaldı/, /3g 7sa sonra sıfırlanır/, /bu hızla yeter/],
+  for (const lang of ['tr', 'en']) {
+    await $.command.run({ command: 'kota', args: `dil ${lang}` } as never)
+    for (const [mode, text] of Object.entries(said[lang]!)) {
+      await $.command.run({ command: 'kota', args: mode } as never)
+      const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, bodyColumns: 130 } })
+      const all = (await ui.findAll({ type: 'Text' })).map(x => x.text.trim()).filter(x => x !== '' && !/^[━─┄┃]+$/.test(x)).join(' ')
+      expect(all, `${lang} ${mode}`).toBe(text)
+      await ui.unmount()
+    }
   }
-  for (const [mode, wanted] of Object.entries(answers)) {
-    await $.command.run({ command: 'kota', args: mode } as never)
-    const seen = await texts()
-    for (const re of wanted) expect(seen, mode).toMatch(re)
-  }
+  // the details say the same in words
+  await $.command.run({ command: 'kota', args: 'dil tr' } as never)
+  await $.command.run({ command: 'kota', args: 'ayrıntılı' } as never)
+  const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+  for (const row of ['Kalan%54', /^Yenilenme.+ · 3g.7sa$/, OWN_WEEK, 'Sıkıştırma967k · 767k yer var']) expect(await ui.find({ type: 'Box', text: row }), String(row)).toBeDefined()
+  await ui.unmount()
 })
 
-test('the answers share one layout: a window whose pace needs a second row takes the others with it', async ($, on) => {
+test('the two columns are of one width, and a row whose value has no room beside its word puts it under', async ($, on) => {
   world(on, ON_TRACK)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  // at 60 the weekly one alone would fit on a row, the 5 hour one ("tahmini") would not
-  for (const [bodyColumns, isJoined] of [[60, false], [175, true]] as const) {
-    const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: { ...PROPS, bodyColumns } })
-    const rows = (await ui.findAll({ type: 'Box', text: /^%\d+ kaldı·sıfırlama / })).map(x => x.text)
-    // what each row holds: the pace joined after a dot, or not on it at all
-    expect(rows.filter(x => /\)·Dönem sonu ~%\d+ dolu/.test(x)).length > 0).toBe(isJoined)
-    expect(await ui.find({ text: OWN_WEEK })).toBeDefined()
-    await ui.unmount()
+  for (const surface of SURFACES) {
+    for (const bodyColumns of [84, 100, 150]) {
+      const ui = await $.ui.mount({ plugin: 'kota-bandi', surface, component: 'AbovePrompt', props: { ...PROPS, bodyColumns } })
+      expect(new Set(await barsOf(ui as never, surface)).size, `${surface} ${bodyColumns}`).toBe(1)
+      await ui.unmount()
+    }
   }
+  const tight = await $.ui.mount({ plugin: 'kota-bandi', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, bodyColumns: 24, maxRows: 60 } })
+  expect((await tight.findAll({ type: 'Box' })).filter(x => x.props.key === 'pace').map(x => x.props.flexDirection)).toContain('column')
+  await tight.unmount()
 })
 
 test('the alert sign stands only by a real alert: a run-out far off in a little used window has none', async ($, on) => {
@@ -2950,33 +2611,31 @@ test('the alert sign stands only by a real alert: a run-out far off in a little 
   ])
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  // both run out at this pace; one sign, in the colour of the window it is about, beside the time
+  // both run out at this pace; the headline's sign and one beside the time of the window it is about
   const signs = await ui.findAll({ type: 'Text', text: '▲' })
-  expect(signs.map(x => x.props.color)).toEqual(['warning'])
-  expect((await ui.findAll({ type: 'Text', text: /^Bitiş ~/ })).map(x => x.props.color)).toEqual(['warning', 'inactive'])
+  expect(signs.map(x => x.props.color)).toEqual(['warning', 'warning'])
+  expect((await ui.findAll({ type: 'Text', text: /biter$/ })).slice(1).map(x => x.props.color)).toEqual(['warning', 'inactive'])
   await ui.unmount()
 })
 
-test('a narrow strip drops the threshold before an answer, and keeps the one that presses', async ($, on) => {
+test('a narrow strip drops the context\'s room first, then the reset; a run-out takes the reset\'s place', { options: { gorunum: 'hafta' } }, async ($, on) => {
   const strip = async (bodyColumns: number) => {
-    const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: { ...PROPS, bodyColumns } })
-    const text = (await ui.find({ key: 'stripRow' }))!.text
+    const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, bodyColumns } })
+    const text = (await ui.find({ key: 'stripRow' }))!.text.replace(/\s+/g, ' ')
     await ui.unmount()
     return text
   }
   let used = 46
-  world(on, [], { usageFn: () => ({ ...usageAt(20), rateLimits: [{ kind: 'seven_day', percentUsed: used, resetsAt: iso(3 * DAY_MS + 7 * HOUR) }] }) })
+  world(on, [], { usageFn: () => ({ ...usageAt(20, { autoCompactThreshold: 967_000, isAutoCompactEnabled: true }), rateLimits: [{ kind: 'seven_day', percentUsed: used, resetsAt: iso(3 * DAY_MS + 7 * HOUR) }] }) })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.command.run({ command: 'kota', args: 'şerit' } as never)
-  expect(await strip(130)).toMatch(/%54 kaldı · 3g 7sa sonra sıfırlanır · bu hızla yeter · Bağlam %20 doldu.*Oto %75/)
-  const middle = await strip(60)
-  expect(middle).toMatch(/%54 kaldı · 3g 7sa sonra sıfırlanır · Bağlam %20/)
-  expect(middle).not.toMatch(/Oto/)
-  expect(await strip(40)).toMatch(/Hf %46 doldu.*3g 7sa/)
-  // running out: the time it ends is the answer kept
+  expect(await strip(60)).toBe('◷ %46 ↻ 3g 7sa ◧ %20 ⤓ 767k ▾')
+  expect(await strip(34)).toBe('◷ %46 ↻ 3g 7sa ◧ %20 ▾')
+  expect(await strip(24)).toBe('◷ %46 ◧ %20 ▾')
+  expect(await strip(20)).toBe('◷ %46 ▾')
   used = 90
   await $.session.measure(MEASURE)
-  expect(await strip(60)).toMatch(/bu hızla ~.+ biter · Bağlam/)
+  expect(await strip(60)).toMatch(/^▲ ◷ %90 .*\d\d:\d\d'[dt][ae] biter ◧ %20 ⤓ 767k ▾$/)
 })
 
 // =====================================================================================
@@ -3000,10 +2659,10 @@ async function viewSeen($: Engine, on: On) {
   await $.command.run({ command: 'kota', args: 'ayrıntılı' } as never)
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
   const seen = {
-    fiveHour: (await ui.find({ type: 'Text', text: '%8 doldu' })) !== undefined,
-    weekly: (await ui.find({ type: 'Text', text: '%46 doldu' })) !== undefined,
+    fiveHour: (await ui.find({ type: 'Text', text: /^%8$/ })) !== undefined,
+    weekly: (await ui.find({ type: 'Text', text: /^%46$/ })) !== undefined,
     model: (await ui.find({ text: /Fable/ })) !== undefined,
-    context: (await ui.find({ type: 'Text', text: '%16 doldu' })) !== undefined,
+    context: (await ui.find({ type: 'Text', text: /^%16$/ })) !== undefined,
     dollar: (await ui.find({ text: /\$/ })) !== undefined,
   }
   await ui.unmount()
@@ -3057,7 +2716,7 @@ test('view: the model counter is hidden in the short and strip views too, in eve
   const w = world(on, ON_TRACK, { auth: BEARER, planFetch: url => (url.includes('/oauth/usage') ? { status: 200, text: ALL_BODY } : { status: 404 }) })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await w.clock.advance(6 * SEC)
-  for (const mode of ['kisa', 'şerit']) {
+  for (const mode of ['kisa', 'şerit', 'kutu']) {
     await $.command.run({ command: 'kota', args: mode } as never)
     const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
     expect(await ui.find({ text: /Fable|5 saat|\$/ })).toBeUndefined()
@@ -3128,7 +2787,7 @@ test('0.10.2: an idle chat reads less and less often, a sign of life puts the pa
   expect(back).toBeGreaterThanOrEqual(Math.floor(active / 2))
 })
 
-test('0.10.2: a little after the opening the shared folder is rotated once (through node), the chat\'s own file and the mark stay, and the store forgets the chats set longest ago', async ($, on) => {
+test('0.10.2: a little after the opening the shared folder is rotated once (through node), the chat\'s own file and the mark stay, and the store holds no old auto compact record', async ($, on) => {
   const files: Record<string, string> = {}
   const times: Record<string, number> = {}
   for (let i = 0; i < 150; i++) {
@@ -3172,11 +2831,8 @@ test('0.10.2: a little after the opening the shared folder is rotated once (thro
   expect(removed.every(p => p.startsWith(`${SHARED_DIR}/`))).toBe(true)
   expect(w.files[`${SHARED_DIR}/sohbet-1.json`]).toBeDefined()
   expect(JSON.parse(w.files[`${SHARED_DIR}/.temizlik.json`]!)).toMatchObject({ removed: expect.any(Number) })
-  // the store: past 120 chats the ones set longest ago go, only as many as needed
-  const kept = [...w.store.keys()].filter(k => k.startsWith('autoCompact:'))
-  expect(kept.length).toBe(120)
-  expect(w.store.has('autoCompact:sohbet-1')).toBe(true)
-  expect(w.store.has('autoCompact:canli0')).toBe(true)
+  // the records kept up to 0.12 went at the start
+  expect([...w.store.keys()].filter(k => k.startsWith('autoCompact:'))).toEqual([])
   // a day later (another look), nothing is swept again before the day is out
   const before = spawns
   await w.clock.advance(2 * HOUR)
@@ -3202,7 +2858,7 @@ test('0.10.2: without node the rotation leaves everything where it is and the ba
   expect(spawns).toBeLessThanOrEqual(1)
   await $.session.measure(MEASURE)
   const ui = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await ui.find({ text: '%16 doldu' })).toBeDefined()
+  expect(await ui.find({ text: /^%16$/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -3226,5 +2882,53 @@ test('0.10.3: the band shares its forecast for piksel-ofis (kota-tahmin.json): f
   for (const f of v.list) {
     expect(['ok', 'out']).toContain(f.status)
     for (const k of ['percent', 'resetsAt', 'projected', 'runOutAt']) expect(Number.isFinite(f[k])).toBe(true)
+  }
+})
+
+// --- 0.15: the desktop's box beside the message box, and what the pointer does ---
+const BESIDE = { maxColumns: 40, floatRows: 10, floatColumns: 120, isWorking: false, view: { agentId: undefined } } as never
+
+test('the box on the desktop leaves the band row whole and stands beside the message box; a press opens the band again', async ($, on) => {
+  const w = world(on, ON_TRACK, { entries: { view: { mode: 'kutu', last: 'kisa', t: NOW - HOUR } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  for (const [maxColumns, isFloating] of [[40, false], [12, false], [3, true], [0, true]] as const) {
+    await $.command.run({ command: 'kota', args: 'kutu' } as never)
+    const cell = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'BesidePrompt', props: { ...(BESIDE as object), maxColumns } as never })
+    const row = await $.ui.mount({ plugin: 'kota-bandi', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+    expect(await row.find({ key: 'boxRow' }), `${maxColumns}`).toBeUndefined()
+    expect(await row.find({ type: 'Button' })).toBeUndefined()
+    expect((await cell.find({ key: 'yanUst' })) !== undefined, `${maxColumns}`).toBe(isFloating)
+    const face = (await cell.find({ type: 'Client' }))!.props.props as { gauges: { text: string; share: number }[]; isStacked: boolean }
+    expect(face.gauges.map(g => [g.text, g.share])).toEqual([['%46', 46], ['%16', 16]])
+    expect(face.isStacked, `${maxColumns}`).toBe(maxColumns === 12)
+    expect((await cell.findAll({ type: 'Text', text: /^%\d+$/, in: 'yanKutu' })).map(x => x.text)).toEqual(['%46', '%16'])
+    const edges = async () => (await cell.findAll({ type: 'Box', in: 'yanKutu' })).map(b => b.props.borderColor).filter(Boolean)
+    expect(await edges()).toEqual(['inactive'])
+    await cell.pointer({ type: 'enter', x: 2, y: 0 })
+    expect(await edges()).toEqual(['claude'])
+    await cell.pointer({ type: 'down', x: 2, y: 0, button: 'left' })
+    expect(w.store.get('view')).toMatchObject({ mode: 'kisa', last: 'kisa' })
+    expect(await row.find({ key: 'short' })).toBeDefined()
+    expect(await cell.find({ type: 'Client' })).toBeUndefined()
+    await cell.unmount()
+    await row.unmount()
+  }
+})
+
+test('under the pointer one thin line shows under the one sign: no ground lights up anywhere, and each button is its own spot', async ($, on) => {
+  world(on, ON_TRACK)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  for (const mode of ['detayli', 'kısa', 'şerit', 'kutu']) {
+    await $.command.run({ command: 'kota', args: mode } as never)
+    for (const surface of SURFACES) {
+      const ui = await $.ui.mount({ plugin: 'kota-bandi', surface, component: 'AbovePrompt', props: PROPS })
+      for (const type of ['Box', 'Text', 'Button'] as const)
+        for (const x of await ui.findAll({ type })) {
+          const p = x.props as { height?: number; hover?: { backgroundColor?: string } }
+          if (p.hover?.backgroundColor) expect(p.height, `${mode} ${surface}`).toBe(0.125)
+        }
+      if (mode === 'kısa' || mode === 'detayli') for (const key of ['compactSpot', 'collapseSpot', 'hideSpot', 'boxSpot']) expect(await ui.find({ key }), `${mode} ${key}`).toBeDefined()
+      await ui.unmount()
+    }
   }
 })
