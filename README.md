@@ -76,16 +76,21 @@ It is one band. The editions differ only in which limits they show, and you can 
   <img src="docs/views/5h-short-en-light.png" width="860" alt="5-hour edition: the 5-hour window, the week and the context on three rows of equal length">
 </picture>
 
-**⬇ [Download kota-bandi-5h.zip](https://github.com/yigityildiz0/claude-usage-band/releases/latest/download/kota-bandi-5h.zip)** &nbsp;or install in one line from a terminal:
+**⬇ [Download kota-bandi-5h.zip](https://github.com/yigityildiz0/claude-usage-band/releases/latest/download/kota-bandi-5h.zip)** &nbsp;or install with the line in [step 1](#start-in-three-steps), then type `/kota 5h`.
+
+</td></tr>
+</table>
+
+The 5-hour edition shows every window your plan has, a model's own weekly counter too if there is one.
+
+<details>
+<summary><b>The 5-hour edition in one line, from a terminal</b></summary>
 
 ```
 claude plugin install kota-bandi --marketplace yigityildiz0/claude-usage-band --config gorunum=hepsi
 ```
 
-It shows every window your plan has, a model's own weekly counter too if there is one.
-
-</td></tr>
-</table>
+</details>
 
 <details>
 <summary><b>Installing from a downloaded zip</b></summary>
@@ -527,16 +532,21 @@ Bant tektir. Sürümler yalnız hangi limitleri gösterdiğinde ayrılır ve ist
   <img src="docs/views/5h-short-tr-light.png" width="860" alt="5 saatlik sürüm: aynı uzunlukta üç satırda 5 saatlik pencere, hafta ve bağlam">
 </picture>
 
-**⬇ [kota-bandi-5h.zip indir](https://github.com/yigityildiz0/claude-usage-band/releases/latest/download/kota-bandi-5h.zip)** &nbsp;ya da terminalden tek satırda kur:
+**⬇ [kota-bandi-5h.zip indir](https://github.com/yigityildiz0/claude-usage-band/releases/latest/download/kota-bandi-5h.zip)** &nbsp;ya da [1. adımdaki](#üç-adımda-başla) satırla kur, ardından `/kota 5h` yaz.
+
+</td></tr>
+</table>
+
+5 saatlik sürüm planındaki bütün pencereleri gösterir; modele özel haftalık bir sayaç varsa onu da.
+
+<details>
+<summary><b>5 saatlik sürümü terminalden tek satırda kurmak</b></summary>
 
 ```
 claude plugin install kota-bandi --marketplace yigityildiz0/claude-usage-band --config gorunum=hepsi
 ```
 
-Planındaki bütün pencereleri gösterir; modele özel haftalık bir sayaç varsa onu da.
-
-</td></tr>
-</table>
+</details>
 
 <details>
 <summary><b>İndirdiğin zip'ten kurmak</b></summary>
