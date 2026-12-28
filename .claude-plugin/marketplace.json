@@ -11,7 +11,7 @@
       "name": "kota-bandi",
       "source": "./",
       "description": "Usage band above the message box, in English or Turkish: how much of your plan is used, when it resets and whether it lasts at this pace. Also how full the chat is, the room left until Claude Code compacts it, and a one-click Compact button. Four views: short, details, a thin strip and a small box. Optional other platforms through Kadran. A fork of usage-quota 0.1.6.",
-      "version": "0.15.1",
+      "version": "0.16.1",
       "license": "MIT",
       "keywords": [
         "usage",

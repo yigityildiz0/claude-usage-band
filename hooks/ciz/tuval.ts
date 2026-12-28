@@ -19,6 +19,13 @@ import { BUFFER, BUFFER_CELL, SWATCH, TRACK_CELL, TRACK_FILL_SVG, fillLevel, ord
 
 export type ShownCategory = Category & { color: string }
 
+/**
+ * The band on the app's new-chat screen, before there is a chat. The app draws it from a copy of the tree with every
+ * drawing inside a Button taken out, so a button's icon is gone and its screen-reader name stands in its place; a
+ * drawing outside a Button is kept. There the band is its gauges alone.
+ */
+export const DRAFT_BAND = 'above-prompt-draft'
+
 /** Where Claude compacts by itself: under it, in the last tenth before it, past it; or that it does not. */
 export type Room = { state: 'ok' | 'near' | 'past' | 'off'; at: string; left: string }
 
@@ -46,6 +53,8 @@ export type Canvas = {
    * boxes of text), 'text' (the phone and the editor draw a card's name alone, so there it holds text)
    */
   button: 'card' | 'cells' | 'text'
+  /** the new-chat screen's copy of the band: no Button anywhere in it */
+  isDraft: boolean
   t: ReturnType<typeof stringsOf>
   lang: Lang
   now: number
@@ -138,6 +147,7 @@ export async function canvasOf($: EngineInterface, e: ResolveInput & { props: ob
     innerWidth: Math.max(20, Math.floor(columns)),
     glyph: Svg ? 0.8 : 1,
     button: e.surface === 'terminal' ? 'cells' : e.surface === 'desktop' && Svg ? 'card' : 'text',
+    isDraft: (e as { requestId?: string }).requestId === DRAFT_BAND,
     HOST_HIDE: Svg ? 0 : 4,
     gap: Svg ? 0.5 : 1,
     limits: [...list].sort((a, b) => order(a.kind) - order(b.kind)),

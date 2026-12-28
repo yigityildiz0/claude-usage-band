@@ -9,12 +9,15 @@ It is not a standalone app, a website, an npm package or an MCP server. It runs 
 - Inside Claude Code: `/plugin install kota-bandi --marketplace yigityildiz0/claude-usage-band`
 - If that line is not recognised: `/plugin marketplace add yigityildiz0/claude-usage-band`, then `/plugin install kota-bandi@claude-usage-band`
 - Then `/reload-plugins` in chats that are already open
+- Two editions, one code base: Ultra (weekly limit, the default) and 5-hour (every window of the plan). For a plan with a 5-hour limit run `/kota 5h`, or from a terminal: `claude plugin install kota-bandi --marketplace yigityildiz0/claude-usage-band --config gorunum=hepsi`
+- Zip downloads: `https://github.com/yigityildiz0/claude-usage-band/releases/latest/download/kota-bandi-ultra.zip` and `.../kota-bandi-5h.zip`; unzip, `/plugin marketplace add <folder>`, `/plugin install kota-bandi@kota-bandi-5h` (or `-ultra`)
 - Remove: `/plugin uninstall kota-bandi@claude-usage-band`; its data stays in `~/.claude/plugins/data/kota-bandi/`
 
 ## Commands
 
 - `/kota`: turns the band on or off
 - `/kota detailed`, `/kota short`, `/kota strip`, `/kota box`: the four views
+- `/kota 5h`, `/kota ultra`: the edition (which limit windows are shown)
 - `/kota lang tr|en|auto`: the language
 
 ## Settings and defaults

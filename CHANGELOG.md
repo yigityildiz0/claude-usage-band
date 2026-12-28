@@ -3,6 +3,19 @@
 Versions between 0.5.0 and 0.10.4 were not all published; changes whose exact version was not
 recorded are grouped under "0.6.0 to 0.10.0".
 
+## 0.16.1
+
+What you will see:
+
+- **The new chat screen is right again.** Before your first message the app strips pictures out of buttons, so
+  the band showed long button texts instead of the gauges. It now draws plain gauges there, without buttons.
+- **`/kota 5h` and `/kota ultra`** switch between the two editions from the chat.
+- **Two downloads in the release:** `kota-bandi-ultra.zip` (weekly) and `kota-bandi-5h.zip` (every window,
+  the 5-hour one too). They replace the four zips built per `gorunum` value.
+- In English, the time until a reset is no longer cut off in the three-row view ("2h 12m").
+
+The guide was rebuilt around the two editions, with every look of each in its own box. 0.16.0 was not published.
+
 ## 0.15.1
 
 What you will see:

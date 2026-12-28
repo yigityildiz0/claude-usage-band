@@ -27,15 +27,17 @@ usage-quota band above the prompt box. User-facing description: [README.md](READ
 | `hooks/kaynak.ts` | Resource guard: capped memory, idle back-off, daily file rotation (kept identical in piksel-ofis) |
 | `hooks/shared.ts` | Writes the forecast (`kota-tahmin.json`) that piksel-ofis reads, and sweeps that folder |
 | `types/index.d.ts` | State types the band and its helpers share |
-| `docs/band-*`, `docs/states-*` | README pictures, drawn with sample data (English and Turkish, dark and light) |
+| `docs/views/` | README pictures: `{ultra,5h}-<look>-{en,tr}-{dark,light}.png`, drawn with sample data |
+| `docs/band-{en,tr}.gif` | The animated picture at the top of the README (the older `docs/band-*.png` and `docs/states-*.png` are no longer used by it) |
 | `docs/tasarim.md` | Design notes (Turkish) |
 | `tests/band.test.tsx` | Band, forecast and layout tests (engine test harness) |
 | `tests/sikistirma.test.tsx` | Compaction: the button, the shown threshold |
 | `tests/hiz.test.tsx` | The buttons answer at once, whatever the disk does |
 | `tests/basarim.test.tsx` | Counts what the band does while idle and during a reply, with ceilings |
 | `tests/kaynak.test.tsx` | Resource guard ceilings |
+| `tests/taslak.test.tsx` | The new chat screen's band, and `/kota 5h` / `/kota ultra` |
 | `tests/zaman.ts` | Time helper for tests |
-| `scripts/paketle.py` | Builds one release zip per `gorunum` value into `dist/` (not committed) |
+| `scripts/paketle.py` | Builds the two downloadable editions, `kota-bandi-ultra.zip` and `kota-bandi-5h.zip`, into `dist/` (not committed) |
 
 ## Run the tests
 
@@ -55,6 +57,10 @@ Run both from the repository root. Both must pass before a change is done.
 - **The band never compacts by itself.** Only its button does. It shows the threshold Claude Code names. Every context percentage is a share of the window Claude Code compacts in.
 - **Mind what piksel-ofis relies on.** It reads `claude-auto-compact/kota-tahmin.json`; a change to
   that format needs a matching change there. `hooks/kaynak.ts` is kept identical in both mods.
+- **The new chat screen is different.** There the app renders `AbovePrompt` with the request id
+  `above-prompt-draft` (`DRAFT_BAND`), removes every picture inside a button and writes the button's label
+  instead, and clicks do nothing. Draw no `Button` there.
+- **Two editions, one code base.** They differ only in the default of `gorunum`; never fork the code for one.
 - **One timer.** A new background job goes into the table in `hooks/dongu.ts`, never on a timer of its
   own, and state is written only when something visible has changed.
 - **Never hardcode user-specific data.** No personal names, e-mail addresses, machine names,

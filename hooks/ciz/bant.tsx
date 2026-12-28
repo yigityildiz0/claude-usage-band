@@ -13,6 +13,7 @@ import { box, strip } from './serit'
 import type { Canvas } from './tuval'
 
 export function band($: EngineInterface, c: Canvas): RenderElement {
+  if (c.isDraft) return c.mode.mode === 'serit' || c.mode.mode === 'kutu' ? strip($, c) : short($, c)
   if (c.mode.mode === 'serit') return strip($, c)
   if (c.mode.mode === 'kutu') return box($, c)
   if (c.mode.mode === 'kisa') return short($, c)

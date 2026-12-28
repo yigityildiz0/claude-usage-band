@@ -84,6 +84,14 @@ export function strip($: EngineInterface, c: Canvas): RenderElement {
   const right = [...(fits(left, [...rest, ...cue]) ? rest : []), ...cue]
   const summary = summaryOf(gauges, alerts)
   const open = () => void setMode($, c.mode.last)
+  // the new-chat screen's line: no Button, so its drawings are kept (tuval.ts DRAFT_BAND)
+  if (c.isDraft) {
+    return (
+      <Box key="stripRow" width={width} flexDirection="row" alignItems="center" justifyContent="center">
+        {drawn(c, [...left, ...right.slice(0, -cue.length)])}
+      </Box>
+    )
+  }
   if (c.button === 'card') {
     // The arrow is a button of its own, with no figure in it: an app that stopped an idle chat's process repeats the
     // press once the chat is back, but only on a button that still reads the same.

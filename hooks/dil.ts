@@ -141,6 +141,9 @@ export type Strings = {
   cmdHint: string
   cmdUsage: string
   cmdModeSet: (mode: Mode) => string
+  /** after `/kota 5h` or `/kota ultra` */
+  cmdWindowsSet: (windows: string) => string
+  cmdWindowsByHand: (windows: string) => string
   cmdLangSet: (setting: LangSetting, active: Lang) => string
   cmdBandOn: string
   cmdBandOff: string
@@ -246,8 +249,10 @@ export type Strings = {
 const TR: Strings = {
   cmdDescription: 'Kota bandını açar/kapatır; görünüm (ayrıntılı, kısa, şerit, kutu) veya dil (tr, en, otomatik) seçer',
   cmdHint: '[ayrıntılı|kısa|şerit|kutu|aç|kapat|dil tr|en|otomatik]',
-  cmdUsage: 'Kullanım: /kota (aç/kapat), /kota ayrıntılı, /kota kısa, /kota şerit, /kota kutu veya /kota dil tr|en|otomatik',
+  cmdUsage: 'Kullanım: /kota (aç/kapat), /kota ayrıntılı, /kota kısa, /kota şerit, /kota kutu, /kota 5h (5 saatlik planlar), /kota ultra (yalnız haftalık) veya /kota dil tr|en|otomatik',
   cmdModeSet: m => `Kota bandı: ${TR.modeName[m]} görünüm.`,
+  cmdWindowsByHand: w => `Ayar buradan yazılamadı. /plugin menüsünde kota-bandi ayarlarında gorunum değerini ${w} yap.`,
+  cmdWindowsSet: w => (w === 'hepsi' ? 'Bant artık 5 saatlik ve haftalık kullanımı gösteriyor.' : 'Bant artık yalnız haftalık kullanımı gösteriyor.'),
   cmdLangSet: (setting, active) =>
     setting === 'otomatik'
       ? `Kota bandı dili: otomatik (${active === 'tr' ? 'Türkçe' : 'İngilizce'}).`
@@ -360,8 +365,10 @@ const TR: Strings = {
 const EN: Strings = {
   cmdDescription: 'Toggle the usage band, pick a view (detailed, short, strip, box), or set language (tr, en, auto)',
   cmdHint: '[detailed|short|strip|box|on|off|lang tr|en|auto]',
-  cmdUsage: 'Usage: /kota (toggle), /kota detailed, /kota short, /kota strip, /kota box, or /kota lang tr|en|auto',
+  cmdUsage: 'Usage: /kota (toggle), /kota detailed, /kota short, /kota strip, /kota box, /kota 5h (plans with a 5-hour limit), /kota ultra (weekly only), or /kota lang tr|en|auto',
   cmdModeSet: m => `Usage band: ${EN.modeName[m]} view.`,
+  cmdWindowsByHand: w => `The setting could not be written from here. In the /plugin menu, set gorunum of kota-bandi to ${w}.`,
+  cmdWindowsSet: w => (w === 'hepsi' ? 'The band now shows the 5-hour and the weekly use.' : 'The band now shows the weekly use only.'),
   cmdLangSet: (setting, active) =>
     setting === 'otomatik'
       ? `Usage band language: auto (${active === 'tr' ? 'Turkish' : 'English'}).`

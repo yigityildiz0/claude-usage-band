@@ -13,14 +13,14 @@ import { ensureLang, setLangPref, setMode } from './ayarlar'
 import { within } from './cetvel'
 import { band } from './ciz/bant'
 import { MUTED } from './ciz/parcalar'
-import { canvasOf } from './ciz/tuval'
+import { canvasOf, DRAFT_BAND } from './ciz/tuval'
 import { CHIP, besideSeen, chip, chipPressed } from './ciz/yan'
 import { parseLangSetting, stringsOf } from './dil'
 import { debug, isShownNow, messageOf, proc, readIsOn, readUiLang, readView, touch, updateIsOn } from './durum'
 import { heal, readSwapped, start } from './dongu'
 import { set as keepSet } from './kalici'
 import { refresh } from './okuma'
-import { parseView } from './plan'
+import { parseView, type BandView } from './plan'
 import { compactionBegins, compactionEnds } from './sikistirma'
 import { forgetForecasts, noteTurnEnd, noteTurnStart } from './tempo'
 import type { Mode } from '../types'
@@ -47,6 +47,9 @@ const MODE_WORDS: Record<string, Mode> = {
   hide: 'serit',
   hidden: 'serit',
 }
+// `/kota 5h` and `/kota ultra`: which windows of the plan the band shows. Written as the mod's own `gorunum` option, the
+// same value the `/plugin` menu holds, so it stays after a restart and the band reloads with it
+const WINDOW_WORDS: Record<string, BandView> = { '5h': 'hepsi', '5s': 'hepsi', '5saat': 'hepsi', ultra: 'hafta', hafta: 'hafta', week: 'hafta', weekly: 'hafta' }
 const ON_WORDS = new Set(['ac', 'aç', 'on', 'show'])
 const OFF_WORDS = new Set(['kapat', 'kapali', 'kapalı', 'off'])
 
@@ -149,6 +152,16 @@ export const register: Register = (on, options) => {
       await showBand($, ON_WORDS.has(first))
       return { text: ON_WORDS.has(first) ? t.cmdBandOn : t.cmdBandOff }
     }
+    const windows = Object.prototype.hasOwnProperty.call(WINDOW_WORDS, first) ? WINDOW_WORDS[first] : undefined
+    if (windows) {
+      // refused, or an app without that row: say where the same setting is changed by hand
+      const written = await $.config.set({ key: 'kota-bandi.gorunum', value: windows }).catch(error => ({ deny: messageOf(error) }))
+      if ((written as { deny?: string }).deny) return { text: t.cmdWindowsByHand(windows) }
+      proc.bandView = windows
+      forgetForecasts()
+      if (!(await readIsOn($))) await showBand($, true)
+      return { text: t.cmdWindowsSet(windows) }
+    }
     // own keys only: "constructor" or "toString" is no mode
     const mode = Object.prototype.hasOwnProperty.call(MODE_WORDS, first) ? MODE_WORDS[first] : undefined
     if (!mode) return { text: t.cmdUsage }
@@ -166,7 +179,8 @@ export const register: Register = (on, options) => {
     await heal($)
     if (e.props.hasSurvey || !(await isShownNow($))) return next(e)
     // the box stands beside the message box there (below), and this row is given up whole
-    if (e.surface === 'desktop' && proc.hasBeside && (await readView($)).mode === 'kutu') return next(e)
+    // (the new-chat screen has no place beside its message box: there the folded line stays in the band)
+    if (e.surface === 'desktop' && e.requestId !== DRAFT_BAND && proc.hasBeside && (await readView($)).mode === 'kutu') return next(e)
     const canvas = await canvasOf($, e)
     proc.isDrawnBlank = canvas === undefined
     if (canvas) return band($, canvas)

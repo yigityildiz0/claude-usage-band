@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
-"""Builds one zip per band view, with the default `gorunum` option set to that view.
+"""Builds the two downloadable editions of the band.
 
-Usage:  python scripts/paketle.py          ->  dist/kota-bandi-<gorunum>-<version>.zip (4 zips)
-        python scripts/paketle.py hepsi    ->  that view only
+Usage:  python scripts/paketle.py   ->  dist/kota-bandi-ultra.zip and dist/kota-bandi-5h.zip
+
+The code is the same in both; only the default of the `gorunum` option differs: `ultra` shows the
+weekly limit, `5h` every window of the plan, the 5-hour one too. Each zip carries its own
+marketplace file, so the unzipped folder can be installed as it is:
+
+    /plugin marketplace add <the unzipped folder>
+    /plugin install kota-bandi@kota-bandi-5h        (or @kota-bandi-ultra)
+
+The names carry no version number, so that releases/latest/download/<name> stays the same link.
 `dist/` is in .gitignore and never enters the repository. Standard library only.
 """
 import json
-import sys
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-GORUNUMLER = ["hafta", "hafta-model", "hepsi", "baglam"]
+EDITIONS = {"ultra": "hafta", "5h": "hepsi"}
 INCLUDE = ["hooks", "types", "skills", "README.md", "README.tr.md", "UPDATE.md", "LICENSE", ".claude-plugin/icon.png"]
 
 
@@ -24,22 +31,26 @@ def files():
             yield p
 
 
-def build(gorunum: str) -> Path:
+def as_json(data: dict) -> str:
+    return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+
+
+def build(edition: str) -> Path:
     manifest = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-    manifest["userConfig"]["gorunum"]["default"] = gorunum
+    manifest["userConfig"]["gorunum"]["default"] = EDITIONS[edition]
+    market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+    market["name"] = f"kota-bandi-{edition}"
     out_dir = ROOT / "dist"
     out_dir.mkdir(exist_ok=True)
-    out = out_dir / f"kota-bandi-{gorunum}-{manifest['version']}.zip"
+    out = out_dir / f"kota-bandi-{edition}.zip"
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr(".claude-plugin/plugin.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+        z.writestr(".claude-plugin/plugin.json", as_json(manifest))
+        z.writestr(".claude-plugin/marketplace.json", as_json(market))
         for f in files():
             z.write(f, f.relative_to(ROOT).as_posix())
     return out
 
 
 if __name__ == "__main__":
-    wanted = sys.argv[1:] or GORUNUMLER
-    for g in wanted:
-        if g not in GORUNUMLER:
-            sys.exit(f"unknown view: {g} (valid: {', '.join(GORUNUMLER)})")
-        print(build(g))
+    for name in EDITIONS:
+        print(build(name))

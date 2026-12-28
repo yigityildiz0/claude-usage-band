@@ -1,6 +1,6 @@
 {
   "name": "kota-bandi",
-  "version": "0.15.1",
+  "version": "0.16.1",
   "description": "Usage band above the message box, in English or Turkish: how much of your plan is used, when it resets and whether it lasts at this pace. Also how full the chat is, the room left until Claude Code compacts it, and a one-click Compact button. Four views: short, details, a thin strip and a small box. Optional other platforms through Kadran. A fork of usage-quota 0.1.6.",
   "author": {
     "name": "Yiğit Yıldız (fork); original author Anant Raghunath"
@@ -38,6 +38,7 @@
       "type": "string",
       "title": "Bant görünümü / Band view",
       "description": "Bantta hangi kota pencereleri görünsün (bağlam doluluğu her zaman görünür): hafta (varsayılan: yalnız haftalık), hafta-model (haftalık + model sayacı, ör. Fable), hepsi (planın tüm pencereleri: 5 saatlik + haftalık + model sayaçları), baglam (yalnız bağlam). / Which quota windows the band shows (context fill is always shown): hafta (default: weekly only), hafta-model (weekly + a model counter, e.g. Fable), hepsi (every window of the plan: 5-hour + weekly + model counters), baglam (context only).",
+      "options": ["hafta", "hafta-model", "hepsi", "baglam"],
       "default": "hafta"
     }
   }

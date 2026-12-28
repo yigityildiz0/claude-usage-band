@@ -30,7 +30,9 @@ function partsOf(c: Canvas, gauges: Gauge[], naming: Naming, hasNote: boolean): 
   const longest = Math.max(...gauges.map(g => colsOf(c, nameOf(g, naming))))
   const name = longest > 0 ? longest + (c.Svg ? 1 : 0) : 0
   const pct = Math.max(...gauges.map(g => colsOf(c, g.pct)))
-  const note = hasNote ? Math.max(...gauges.map(g => (g.note ? (g.note.icon ? sign + (c.Svg ? 0.25 : 1) : 0) + colsOf(c, g.note.text) : 0))) : 0
+  const noteWide = hasNote ? Math.max(...gauges.map(g => (g.note ? (g.note.icon ? sign + (c.Svg ? 0.25 : 1) : 0) + colsOf(c, g.note.text) : 0))) : 0
+  // (one cell over on the app: "2h 12m" is wider than its letters are counted and was cut off in the stacked view)
+  const note = noteWide + (noteWide && c.Svg ? 1 : 0)
   // (the terminal keeps a cell at a card's left)
   return { naming, name, note, pct, fixed: (c.button === 'cells' ? 1 : 0) + sign + (name ? xs + name : 0) + m + space(c, 's') + pct + (note ? m + note : 0) }
 }
@@ -60,8 +62,9 @@ function gauge($: EngineInterface, c: Canvas, g: Gauge, p: Parts, bar: number, i
       ) : null}
     </Box>
   )
-  // the phone's and the editor's buttons hold no drawing: there the details open from their own button
-  if (c.button === 'text') return body
+  // the phone's and the editor's buttons hold no drawing: there the details open from their own button. So does the
+  // new-chat screen (tuval.ts DRAFT_BAND)
+  if (c.button === 'text' || c.isDraft) return body
   return (
     <Box key={`gauge-${g.key}`} flexShrink={0}>
       <Button key={`open-${g.key}`} plain label={t.openDetails([g.said, g.note?.text].filter(Boolean).join(', '))} onPress={open}>{body}</Button>
@@ -94,7 +97,10 @@ export function short($: EngineInterface, c: Canvas): RenderElement {
   const apart = space(c, 'xl')
 
   const each = gauges.map(g => partsOf(c, [g], 'name', true))
-  const rowRoom = width - controlsSize(c, 'row', false) - apart * n - each.reduce((sum, p) => sum + p.fixed, 0)
+  // on the new-chat screen there are no buttons, and no room is kept for them
+  const actsSize = (shape: Shape) => (c.isDraft ? 0 : controlsSize(c, shape, false))
+  const acts = (shape: Shape) => (c.isDraft ? null : controls($, c, shape, false))
+  const rowRoom = width - actsSize('row') - apart * (c.isDraft ? n - 1 : n) - each.reduce((sum, p) => sum + p.fixed, 0)
   const besideAlert = Math.floor((rowRoom - alertCols(c, alerts) - apart) / n)
   const isAlertBeside = alerts.length > 0 && besideAlert >= MIN_BAR_BESIDE_ALERT
   const oneBar = isAlertBeside ? besideAlert : Math.floor(rowRoom / n)
@@ -108,14 +114,14 @@ export function short($: EngineInterface, c: Canvas): RenderElement {
         <Box key="shortRow" flexDirection="row" alignItems="center" justifyContent="space-between" width={width}>
           {isAlertBeside ? alertRow(c, alerts) : null}
           {gauges.map((g, i) => gauge($, c, g, each[i]!, oneBar, false))}
-          {controls($, c, 'row', false)}
+          {acts('row')}
         </Box>
       </Box>
     )
   }
 
   const shape: Shape = n > 1 ? 'grid' : 'row'
-  const beside = width - controlsSize(c, shape, false) - space(c, 'l')
+  const beside = width - actsSize(shape) - (c.isDraft ? 0 : space(c, 'l'))
   const parts = [partsOf(c, gauges, 'name', true), partsOf(c, gauges, 'name', false), partsOf(c, gauges, 'tiny', false)]
   const barOf = (p: Parts, room: number) => Math.floor(room - p.fixed)
   const fit = parts.find(p => barOf(p, beside) >= MIN_BAR)
@@ -132,12 +138,12 @@ export function short($: EngineInterface, c: Canvas): RenderElement {
       {fit ? (
         <Box key="shortStack" flexDirection="row" alignItems="center" justifyContent="space-between" width={width}>
           {stack}
-          {controls($, c, shape, false)}
+          {acts(shape)}
         </Box>
       ) : (
         <Box key="shortStack" flexDirection="column" rowGap={gap}>
           {stack}
-          {controls($, c, 'row', false)}
+          {acts('row')}
         </Box>
       )}
     </Box>
