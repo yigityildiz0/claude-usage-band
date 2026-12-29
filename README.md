@@ -429,7 +429,7 @@ To remove: `/plugin uninstall kota-bandi@claude-usage-band`. Then `/reload-plugi
 
 ## Optional: other platforms
 
-If [Kadran](https://github.com/yigityildiz0/kadran), a tray app for AI limits, runs on the same computer, the details also list your other platforms. Without it nothing is missing and nothing is asked. The band reads Kadran's port and token from its own folder, talks to `127.0.0.1` only, and never stores or shows the token.
+If Kadran, a tray app for AI limits, runs on the same computer, the details also list your other platforms. Without it nothing is missing and nothing is asked. The band reads Kadran's port and token from its own folder, talks to `127.0.0.1` only, and never stores or shows the token.
 
 ## For AI assistants
 
@@ -456,7 +456,6 @@ Notes for contributors are in [AGENTS.md](AGENTS.md).
 | Project | What it is |
 |---|---|
 | [claude-pixel-office](https://github.com/yigityildiz0/claude-pixel-office) | The work of a chat and its subagents as a live pixel-art office. |
-| [kadran](https://github.com/yigityildiz0/kadran) | A tray app for AI limits. |
 
 ## License
 
@@ -885,7 +884,7 @@ Kaldırmak için: `/plugin uninstall kota-bandi@claude-usage-band`. Ardından a�
 
 ## İsteğe bağlı: öteki platformlar
 
-Aynı bilgisayarda yapay zekâ haklarını izleyen tepsi uygulaması [Kadran](https://github.com/yigityildiz0/kadran) çalışıyorsa ayrıntılarda öteki platformların da listelenir. Yoksa eksik bir şey görünmez, bir şey de sorulmaz. Bant, Kadran'ın bağlantı noktasını ve anahtarını kendi klasöründen okur, yalnız `127.0.0.1` ile konuşur, anahtarı saklamaz ve göstermez.
+Aynı bilgisayarda yapay zekâ haklarını izleyen tepsi uygulaması Kadran çalışıyorsa ayrıntılarda öteki platformların da listelenir. Yoksa eksik bir şey görünmez, bir şey de sorulmaz. Bant, Kadran'ın bağlantı noktasını ve anahtarını kendi klasöründen okur, yalnız `127.0.0.1` ile konuşur, anahtarı saklamaz ve göstermez.
 
 ## Yapay zekâ asistanları için
 
@@ -912,7 +911,6 @@ Katkı notları [AGENTS.md](AGENTS.md) dosyasında.
 | Proje | Ne yapar |
 |---|---|
 | [claude-pixel-office](https://github.com/yigityildiz0/claude-pixel-office) | Bir sohbetin ve alt ajanlarının işini canlı bir piksel ofis olarak gösterir. |
-| [kadran](https://github.com/yigityildiz0/kadran) | Yapay zekâ haklarını gösteren tepsi uygulaması. |
 
 ## Lisans
 
