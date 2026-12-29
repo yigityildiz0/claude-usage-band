@@ -1,7 +1,7 @@
 <a id="english"></a>
 
 <p align="center">
-  <img src="assets/logo.svg" width="112" height="112" alt="Kota Bandı logo: three horizontal quota and context gauges with pace ticks on matte graphite">
+  <img src="assets/kapak-en.png" alt="Usage Band cover: Track Claude Code usage and reset times." width="100%">
 </p>
 
 <h1 align="center">Kota Bandı <sub>(claude-usage-band)</sub></h1>
@@ -464,6 +464,10 @@ Notes for contributors are in [AGENTS.md](AGENTS.md).
 ---
 
 <a id="turkce"></a>
+
+<p align="center">
+  <img src="assets/kapak-tr.png" alt="Kota Bandı kapağı: Claude Code kotanı ve yenilenme saatini gör." width="100%">
+</p>
 
 # Kota Bandı
 
